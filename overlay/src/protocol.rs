@@ -29,6 +29,7 @@ pub struct BorderRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[allow(dead_code)]
 pub struct CaptureRequest {
   pub mode: CaptureMode,
   /// Path to raw RGBA temp file (freeze mode).

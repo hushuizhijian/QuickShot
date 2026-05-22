@@ -1,4 +1,4 @@
-//! QuickShotter native overlay daemon.
+//! 胡氏屏保 native overlay daemon.
 //!
 //! Per-monitor overlay windows: each monitor gets its own window + renderer
 //! to stay within GPU surface size limits (8192px) on multi-monitor Retina setups.
@@ -134,6 +134,7 @@ fn stdin_reader(tx: mpsc::Sender<StdinMsg>, proxy: winit::event_loop::EventLoopP
 
 // ── Renderer enum ──────────────────────────────────────────────────
 
+#[allow(dead_code)]
 enum ActiveRenderer {
   Freeze(FreezeRenderer),
   #[cfg(target_os = "windows")]
@@ -163,11 +164,13 @@ struct MonitorOverlay {
 
 // ── App state machine ──────────────────────────────────────────────
 
+#[allow(dead_code)]
 enum AppState {
   Idle,
   /// Recording border — click-through window showing a red border.
   Border {
     window: Arc<winit::window::Window>,
+    #[allow(dead_code)]
     renderer: LiveGpuRenderer,
   },
   Active {
@@ -362,7 +365,7 @@ impl OverlayApp {
     eprintln!("[overlay-daemon] {} monitor windows created in {:?}", monitor_overlays.len(), t0.elapsed());
 
     let window_detector = if mode == CaptureMode::Window {
-      Some(WindowDetector::new("QuickShotter"))
+      Some(WindowDetector::new("胡氏屏保"))
     } else {
       None
     };
@@ -888,6 +891,7 @@ fn capture_displays_sck(xcap_monitors: &[xcap::Monitor]) -> Vec<Option<image::Rg
 
 /// Window capture mode — standalone polling loop (runs on background thread).
 #[cfg(target_os = "windows")]
+#[allow(dead_code)]
 fn run_window_mode_loop() -> OverlayResult {
   use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
   use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -895,7 +899,7 @@ fn run_window_mode_loop() -> OverlayResult {
 
   eprintln!("[overlay-daemon] window mode: starting polling loop");
 
-  let detector = WindowDetector::new("QuickShotter");
+  let detector = WindowDetector::new("胡氏屏保");
   let mut highlight = HighlightBorder::new();
 
   // Wait for all keys to be fully released (hotkey combo was just pressed)

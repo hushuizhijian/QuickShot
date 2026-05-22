@@ -1476,6 +1476,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   canvas = document.getElementById('annotation-canvas') as HTMLCanvasElement;
   ctx = canvas.getContext('2d')!;
 
+  // 初始化 i18n 翻译
+  import('./i18n').then(({ initI18nElements }) => {
+    initI18nElements();
+  });
+
   // Scale canvas backing store for Retina/HiDPI displays.
   // CSS size stays at window dimensions; backing store is multiplied by DPR
   // so drawings render at native resolution instead of blurry 1x.

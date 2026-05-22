@@ -15,6 +15,7 @@ use crate::window_capture;
 
 #[derive(Serialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
+#[allow(dead_code)]
 enum DaemonCommand {
   Capture {
     mode: String,
@@ -201,6 +202,7 @@ pub fn open_overlay(app: &AppHandle) -> Result<(), AppError> {
 }
 
 /// Show a GPU-rendered click-through recording border via the overlay daemon.
+#[allow(dead_code)]
 pub fn show_recording_border(x: i32, y: i32, width: u32, height: u32, bounds: &capture::DesktopBounds) {
   let cmd = DaemonCommand::ShowBorder {
     x, y, width, height,
@@ -400,10 +402,7 @@ fn dispatch_result(app: &AppHandle, result: DaemonResult) {
               }
             }
           };
-          // Daemon sends logical screen points; image is physical pixels.
-          #[cfg(target_os = "macos")]
-          let retina = crate::capture::get_retina_scale();
-          #[cfg(not(target_os = "macos"))]
+          // Windows: daemon 发送物理像素，无需 Retina 缩放
           let retina = 1.0_f64;
           let img_x1 = (((x1.min(x2) - bx) as f64 * retina).max(0.0)) as u32;
           let img_y1 = (((y1.min(y2) - by) as f64 * retina).max(0.0)) as u32;
@@ -561,7 +560,7 @@ pub fn open_annotation_window(app: &AppHandle) -> Result<(), AppError> {
     (x, y, w, h)
   };
   WebviewWindowBuilder::new(app, "annotation", WebviewUrl::App("annotation.html".into()))
-    .title("QuickShotter - Annotate")
+    .title("胡氏屏保 - 批注")
     .decorations(true)
     .resizable(true)
     .position(x, y)

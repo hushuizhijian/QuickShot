@@ -2,6 +2,7 @@ import './overlay.css';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { WindowRect } from './types';
+import { t } from './i18n';
 
 let canvas: HTMLCanvasElement;
 let ctx: CanvasRenderingContext2D;
@@ -77,7 +78,7 @@ function showOcrOverlay() {
   ctx.font = 'bold 16px Consolas, monospace';
   ctx.fillStyle = 'rgba(0, 200, 120, 0.9)';
   ctx.textAlign = 'center';
-  ctx.fillText('Select text to recognize', canvas.width / 2, 40);
+  ctx.fillText(t('overlay.selectTextToRecognize'), canvas.width / 2, 40);
   ctx.textAlign = 'start';
 }
 
@@ -89,7 +90,7 @@ function showRecordRegionOverlay() {
   ctx.font = 'bold 16px Consolas, monospace';
   ctx.fillStyle = 'rgba(255, 60, 60, 0.9)';
   ctx.textAlign = 'center';
-  ctx.fillText('Select region to record', canvas.width / 2, 40);
+  ctx.fillText(t('overlay.selectRegionToRecord'), canvas.width / 2, 40);
   ctx.textAlign = 'start';
 }
 
@@ -109,7 +110,7 @@ function showRecordingBoundary(x: number, y: number, w: number, h: number) {
   ctx.font = 'bold 12px Consolas, monospace';
   ctx.fillStyle = 'rgba(255, 60, 60, 0.95)';
   const labelY = y > 26 ? y - offset - 5 : y + h + offset + 16;
-  ctx.fillText('REC', x, labelY);
+  ctx.fillText(t('overlay.recLabel'), x, labelY);
 }
 
 // -- Select screen mode --
@@ -156,7 +157,7 @@ function drawMonitorLabels() {
     }
 
     // Label
-    const label = `Screen ${i + 1}`;
+    const label = t('overlay.screenLabel', i + 1);
     const sub = `${m.width} x ${m.height}`;
     ctx.font = 'bold 24px Consolas, monospace';
     ctx.fillStyle = hoveredMonitor === i ? '#00aaff' : 'rgba(255, 255, 255, 0.7)';

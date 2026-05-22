@@ -9,16 +9,8 @@ use tauri::{
 use crate::state::{AppState, LockRecover};
 
 fn format_hotkey_display(raw: &str) -> String {
-  #[cfg(target_os = "macos")]
-  let result = raw
-    .replace("CmdOrCtrl", "⌘")
-    .replace("Alt", "⌥")
-    .replace("Shift", "⇧")
-    .replace("Backquote", "`")
-    .replace("+", "");
-  #[cfg(not(target_os = "macos"))]
-  let result = raw.replace("CmdOrCtrl", "Ctrl").replace("Backquote", "`");
-  result
+  // Windows: 显示 Ctrl 而非 CmdOrCtrl
+  raw.replace("CmdOrCtrl", "Ctrl").replace("Backquote", "`")
 }
 
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
@@ -30,7 +22,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     tray = tray.icon(icon.clone());
   }
   tray.menu(&menu)
-    .tooltip("QuickShotter")
+    .tooltip("胡氏屏保")
     .show_menu_on_left_click(true)
     .on_tray_icon_event(|_tray, _event| {
       // Menu shows on both left and right click (Tauri default).
@@ -67,6 +59,17 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
               eprintln!("Stop recording failed: {e}");
             }
           });
+        }
+        "start_annotation" => {
+          let app = app.clone();
+          tauri::async_runtime::spawn(async move {
+            if let Err(e) = crate::commands::start_annotation(app).await {
+              eprintln!("Start annotation failed: {e}");
+            }
+          });
+        }
+        "show_floating_panel" => {
+          crate::commands::show_floating_panel(app.clone());
         }
         "ocr_region" => {
           crate::commands::delayed_ocr_capture(&app);
@@ -113,6 +116,12 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
           app.exit(0);
         }
         id => {
+          // 框架自动添加的 chatbox.more 菜单项 - 忽略点击事件
+          // 注意: 这是 Tauri 2 tray-icon 框架在 Windows 上自动添加的，无法从代码中删除
+          if id.contains("chatbox") {
+            return;
+          }
+
           // History items: "history_0", "history_1", etc.
           if let Some(suffix) = id.strip_prefix("history_") {
             if let Ok(idx) = suffix.parse::<usize>() {
@@ -121,24 +130,6 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
               if let Some(path) = state.capture_history.get(idx) {
                 open_in_explorer(path);
               }
-            }
-          }
-          // Upload items: "upload_0", "upload_1", etc.
-          else if let Some(suffix) = id.strip_prefix("upload_") {
-            if let Ok(idx) = suffix.parse::<usize>() {
-              let app = app.clone();
-              tauri::async_runtime::spawn(async move {
-                if let Err(e) = crate::commands::upload_image_by_index(app.clone(), idx).await {
-                  eprintln!("Upload failed: {e}");
-                  use tauri_plugin_notification::NotificationExt;
-                  app.notification()
-                    .builder()
-                    .title("Upload failed")
-                    .body(&e.to_string())
-                    .show()
-                    .ok();
-                }
-              });
             }
           }
         }
@@ -152,70 +143,76 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 pub fn build_tray_menu(
   app: &AppHandle,
   history: &[PathBuf],
-  image_names: &[String],
+  _image_names: &[String],
   config: &crate::config::AppConfig,
 ) -> Result<tauri::menu::Menu<tauri::Wry>, Box<dyn std::error::Error>> {
   let mut builder = MenuBuilder::new(app);
 
   // Capture submenu
-  let capture_sub = SubmenuBuilder::with_id(app, "capture_menu", "Capture")
+  let capture_sub = SubmenuBuilder::with_id(app, "capture_menu", "截图")
     .item(&MenuItemBuilder::with_id("capture_region",
-      &format!("Region  ({})", format_hotkey_display(&config.hotkey_region))).build(app)?)
+      &format!("区域  ({})", format_hotkey_display(&config.hotkey_region))).build(app)?)
     .item(&MenuItemBuilder::with_id("capture_window",
-      &format!("Window  ({})", format_hotkey_display(&config.hotkey_window))).build(app)?)
+      &format!("窗口  ({})", format_hotkey_display(&config.hotkey_window))).build(app)?)
     .item(&MenuItemBuilder::with_id("capture_fullscreen",
-      &format!("Screen  ({})", format_hotkey_display(&config.hotkey_fullscreen))).build(app)?)
+      &format!("全屏  ({})", format_hotkey_display(&config.hotkey_fullscreen))).build(app)?)
     .item(&MenuItemBuilder::with_id("ocr_region",
-      &format!("Text (OCR)  ({})", format_hotkey_display(&config.hotkey_ocr))).build(app)?)
+      &format!("文字识别  ({})", format_hotkey_display(&config.hotkey_ocr))).build(app)?)
     .build()?;
   builder = builder.item(&capture_sub);
 
   // Record submenu
   let is_recording = app.state::<Mutex<AppState>>().lock_or_recover().is_recording;
   let record_sub = if is_recording {
-    SubmenuBuilder::with_id(app, "record_menu", "Record")
-      .item(&MenuItemBuilder::with_id("stop_recording", "Stop Recording").build(app)?)
+    SubmenuBuilder::with_id(app, "record_menu", "录制")
+      .item(&MenuItemBuilder::with_id("stop_recording", "停止录制").build(app)?)
       .build()?
   } else {
-    SubmenuBuilder::with_id(app, "record_menu", "Record")
+    SubmenuBuilder::with_id(app, "record_menu", "录制")
       .item(&MenuItemBuilder::with_id("record_region",
-        &format!("Region  ({})", format_hotkey_display(&config.hotkey_record))).build(app)?)
-      .item(&MenuItemBuilder::with_id("record_screen", "Fullscreen").build(app)?)
+        &format!("区域  ({})", format_hotkey_display(&config.hotkey_record))).build(app)?)
+      .item(&MenuItemBuilder::with_id("record_screen", "全屏").build(app)?)
       .build()?
   };
   builder = builder.item(&record_sub);
 
+  // 批注 — 独立主菜单项：全屏截图并打开批注画布
+  builder = builder.item(&MenuItemBuilder::with_id("start_annotation", "批注").build(app)?);
+
+  // 悬浮窗 — 独立主菜单项：召唤可移动的迷你操作面板
+  builder = builder.item(&MenuItemBuilder::with_id("show_floating_panel", "悬浮窗").build(app)?);
+
   // Capture Mode submenu
   let is_live = config.capture_mode == "live";
-  let mode_sub = SubmenuBuilder::with_id(app, "mode_menu", "Capture Mode")
+  let mode_sub = SubmenuBuilder::with_id(app, "mode_menu", "截图模式")
     .item(&MenuItemBuilder::with_id("mode_live",
-      &format!("{} Live", if is_live { "●" } else { "○" })).build(app)?)
+      &format!("{} 实时", if is_live { "●" } else { "○" })).build(app)?)
     .item(&MenuItemBuilder::with_id("mode_freeze",
-      &format!("{} Freeze", if !is_live { "●" } else { "○" })).build(app)?)
+      &format!("{} 冻结", if !is_live { "●" } else { "○" })).build(app)?)
     .build()?;
   builder = builder.item(&mode_sub);
 
   // Capture Delay submenu
   let delay = config.capture_delay;
   let dot = |val: u32| if delay == val { "●" } else { "○" };
-  let delay_sub = SubmenuBuilder::with_id(app, "delay_menu", "Capture Delay")
-    .item(&MenuItemBuilder::with_id("delay_0", &format!("{} None", dot(0))).build(app)?)
-    .item(&MenuItemBuilder::with_id("delay_1", &format!("{} 1s", dot(1))).build(app)?)
-    .item(&MenuItemBuilder::with_id("delay_2", &format!("{} 2s", dot(2))).build(app)?)
-    .item(&MenuItemBuilder::with_id("delay_3", &format!("{} 3s", dot(3))).build(app)?)
-    .item(&MenuItemBuilder::with_id("delay_5", &format!("{} 5s", dot(5))).build(app)?)
-    .item(&MenuItemBuilder::with_id("delay_10", &format!("{} 10s", dot(10))).build(app)?)
+  let delay_sub = SubmenuBuilder::with_id(app, "delay_menu", "截图延迟")
+    .item(&MenuItemBuilder::with_id("delay_0", &format!("{} 无", dot(0))).build(app)?)
+    .item(&MenuItemBuilder::with_id("delay_1", &format!("{} 1秒", dot(1))).build(app)?)
+    .item(&MenuItemBuilder::with_id("delay_2", &format!("{} 2秒", dot(2))).build(app)?)
+    .item(&MenuItemBuilder::with_id("delay_3", &format!("{} 3秒", dot(3))).build(app)?)
+    .item(&MenuItemBuilder::with_id("delay_5", &format!("{} 5秒", dot(5))).build(app)?)
+    .item(&MenuItemBuilder::with_id("delay_10", &format!("{} 10秒", dot(10))).build(app)?)
     .build()?;
   builder = builder.item(&delay_sub);
 
   // Recent captures submenu
   if !history.is_empty() {
-    let mut recent = SubmenuBuilder::with_id(app, "recent_menu", "Recent");
+    let mut recent = SubmenuBuilder::with_id(app, "recent_menu", "最近");
     for (i, path) in history.iter().rev().enumerate() {
       let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| format!("Capture {}", i + 1));
+        .unwrap_or_else(|| format!("截图 {}", i + 1));
       recent = recent.item(
         &MenuItemBuilder::with_id(format!("history_{}", history.len() - 1 - i), &name)
           .build(app)?,
@@ -226,26 +223,9 @@ pub fn build_tray_menu(
 
   builder = builder.item(&PredefinedMenuItem::separator(app)?);
 
-  // Upload submenu: pick from recent captures (in-memory, works without save-to-disk)
-  if !image_names.is_empty() {
-    let mut upload_sub = SubmenuBuilder::with_id(app, "upload_menu", "Upload to catbox.moe");
-    for (i, name) in image_names.iter().rev().enumerate() {
-      let idx = image_names.len() - 1 - i;
-      upload_sub = upload_sub.item(
-        &MenuItemBuilder::with_id(format!("upload_{idx}"), name).build(app)?,
-      );
-    }
-    builder = builder.item(&upload_sub.build()?);
-  } else {
-    builder = builder.item(
-      &MenuItemBuilder::with_id("upload_none", "Upload to catbox.moe")
-        .enabled(false).build(app)?,
-    );
-  }
-
-  builder = builder.item(&MenuItemBuilder::with_id("annotate_file", "Annotate File...").build(app)?);
-  builder = builder.item(&MenuItemBuilder::with_id("settings", "Settings").build(app)?);
-  builder = builder.item(&MenuItemBuilder::with_id("exit", "Exit").build(app)?);
+  builder = builder.item(&MenuItemBuilder::with_id("annotate_file", "标注文件...").build(app)?);
+  builder = builder.item(&MenuItemBuilder::with_id("settings", "设置").build(app)?);
+  builder = builder.item(&MenuItemBuilder::with_id("exit", "退出").build(app)?);
 
   Ok(builder.build()?)
 }
@@ -287,14 +267,6 @@ pub fn open_in_explorer(path: &PathBuf) {
       .raw_arg(format!("/select,\"{}\"", path.display()))
       .spawn()
       .map_err(|e| eprintln!("Failed to open explorer: {e}"))
-      .ok();
-  }
-  #[cfg(target_os = "macos")]
-  {
-    std::process::Command::new("open")
-      .args(["-R", &path.to_string_lossy()])
-      .spawn()
-      .map_err(|e| eprintln!("Failed to open Finder: {e}"))
       .ok();
   }
 }

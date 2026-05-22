@@ -1,6 +1,7 @@
 import './recording-indicator.css';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { t } from './i18n';
 
 interface RecordingState {
   is_recording: boolean;
@@ -44,7 +45,7 @@ async function init() {
       const filename = filepath.split(/[\\/]/).pop() || 'recording';
       savedLabel.textContent = filename;
     } else {
-      savedLabel.textContent = 'Saved';
+      savedLabel.textContent = t('recordingIndicator.saved');
     }
 
     // Countdown auto-close
@@ -70,7 +71,7 @@ async function init() {
   cancelBtn.addEventListener('click', async () => {
     console.log('[indicator] cancel-btn (x) clicked');
     stoppingManually = true;
-    cancelBtn.textContent = '...';
+    cancelBtn.textContent = t('recordingIndicator.loading');
     try {
       await invoke('stop_recording');
       console.log('[indicator] stop_recording returned');
@@ -88,7 +89,7 @@ async function init() {
   stopBtn.addEventListener('click', async () => {
     console.log('[indicator] stop-btn clicked');
     stoppingManually = true;
-    stopBtn.textContent = '...';
+    stopBtn.textContent = t('recordingIndicator.loading');
     try {
       const result = await invoke<{ filepath: string | null }>('stop_recording');
       console.log('[indicator] stop_recording result:', result);
@@ -139,7 +140,7 @@ async function init() {
 
   // After external stop, poll until the filepath appears in state
   function pollForFilepath() {
-    stopBtn.textContent = '...';
+    stopBtn.textContent = t('recordingIndicator.loading');
     let attempts = 0;
     const maxAttempts = 60; // 30 seconds max (GIF encoding can take time)
 
@@ -163,5 +164,5 @@ init().catch((e) => {
   console.error('Recording indicator init failed:', e);
   // Show error in the timer element so it's visible to the user
   const timerEl = document.getElementById('timer');
-  if (timerEl) timerEl.textContent = 'ERR';
+  if (timerEl) timerEl.textContent = t('recordingIndicator.err');
 });

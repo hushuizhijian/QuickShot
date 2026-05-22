@@ -1,3 +1,4 @@
+// Tauri 后端命令模块 - 处理所有前端调用
 use image::RgbaImage;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -12,12 +13,14 @@ use crate::state::{AppState, LockRecover};
 use crate::tray;
 use crate::window_capture;
 
+/// 截图结果数据传输对象 - 返回给前端的截图结果
 #[derive(serde::Serialize)]
 pub struct CaptureResultDto {
-  pub filepath: Option<String>,
-  pub copied_to_clipboard: bool,
+  pub filepath: Option<String>,       // 保存的文件路径
+  pub copied_to_clipboard: bool,      // 是否已复制到剪贴板
 }
 
+/// 批注工具配置 - 修饰键对应的工具映射
 #[derive(serde::Serialize)]
 pub struct AnnotationConfigDto {
   pub shift_tool: String,
@@ -30,7 +33,7 @@ pub struct AnnotationConfigDto {
   pub right_alt_tool: String,
 }
 
-/// Returns "live", "freeze", or "window" so the overlay JS knows which mode.
+/// 获取截图延迟模式（live/freeze/window）- 让前端知道当前使用哪种模式
 #[tauri::command]
 pub fn get_capture_delay(app: AppHandle) -> u32 {
   let delay = app.state::<Mutex<AppState>>().lock_or_recover().config.capture_delay;
@@ -38,50 +41,41 @@ pub fn get_capture_delay(app: AppHandle) -> u32 {
   delay
 }
 
-/// Temporarily unregister all global hotkeys (while recording a new hotkey).
+/// 临时注销所有全局快捷键（录制新快捷键时使用）
 #[tauri::command]
 pub fn suspend_hotkeys(app: AppHandle) {
   hotkeys::unregister_all(&app);
 }
 
-/// Re-register global hotkeys (after hotkey recording is done).
+/// 重新注册全局快捷键（录制完成后恢复）
 #[tauri::command]
 pub fn resume_hotkeys(app: AppHandle) {
   hotkeys::register_hotkeys(&app).ok();
 }
 
+/// 获取当前 overlay 模式（region/window/ocr 等）
 #[tauri::command]
 pub fn get_overlay_mode(app: AppHandle) -> String {
   app.state::<Mutex<AppState>>().lock_or_recover().overlay_mode.clone()
 }
 
-/// Returns the virtual desktop origin so the overlay JS can convert
-/// absolute screen coordinates to overlay-local coordinates.
+/// 获取虚拟桌面原点坐标 - 用于前端将绝对屏幕坐标转换为 overlay 本地坐标
 #[tauri::command]
 pub fn get_overlay_origin() -> Result<(i32, i32), AppError> {
   let bounds = capture::get_desktop_bounds()?;
   Ok((bounds.x, bounds.y))
 }
 
-/// Open Screen Recording settings directly.
-/// Used from the Settings > About section.
-#[tauri::command]
-pub fn open_permission_settings() {
-  #[cfg(target_os = "macos")]
-  capture::open_screen_recording_settings();
-}
+// -- 共享截图完成处理 --
 
-// -- Shared capture finalization --
-
-/// Copy image to clipboard, save to disk, update history, refresh tray, and
-/// send a desktop notification.  Called from every capture path to avoid
-/// duplicating this pipeline.
+/// 完成截图处理：复制到剪贴板、保存到磁盘、更新历史、刷新托盘、发送通知
+/// 所有截图路径都会调用此函数，避免重复代码
 fn finalize_capture(app: &AppHandle, img: &RgbaImage) -> Result<CaptureResultDto, AppError> {
   finalize_capture_with_toggle(app, img, false)
 }
 
-/// Like finalize_capture, but toggle_save XORs the config's save_to_disk setting.
-/// Alt held during capture toggles: if save is OFF, Alt forces save; if ON, Alt skips.
+/// 类似 finalize_capture，但 toggle_save 会反转配置的 save_to_disk 设置
+/// Alt 键按下时切换：如果保存关闭，Alt 强制保存；如果开启，Alt 跳过保存
 fn finalize_capture_with_toggle(app: &AppHandle, img: &RgbaImage, toggle_save: bool) -> Result<CaptureResultDto, AppError> {
   let mut config = app.state::<Mutex<AppState>>().lock_or_recover().config.clone();
 
@@ -132,7 +126,6 @@ fn finalize_capture_with_toggle(app: &AppHandle, img: &RgbaImage, toggle_save: b
   let img_bg = img.clone();
   let app_bg = app.clone();
   let filepath_bg = filepath.clone();
-  let filepath_str_bg = filepath_str.clone();
   std::thread::spawn(move || {
     // Save to disk
     if let Some(ref path) = filepath_bg {
@@ -144,41 +137,12 @@ fn finalize_capture_with_toggle(app: &AppHandle, img: &RgbaImage, toggle_save: b
       }
     }
 
-    // Upload if clipboard_action is "url"
+    // Upload if clipboard_action is "url" (catbox upload disabled)
     if clipboard_action == "url" {
-      let app2 = app_bg.clone();
-      tauri::async_runtime::spawn(async move {
-        match crate::catbox::upload(&img_bg).await {
-          Ok(url) => {
-            capture::copy_text_to_clipboard(&url).ok();
-            use tauri_plugin_notification::NotificationExt;
-            app2.notification()
-              .builder()
-              .title("Uploaded to catbox.moe")
-              .body(&url)
-              .show()
-              .ok();
-            #[cfg(target_os = "windows")]
-            { std::process::Command::new("cmd").args(["/c", "start", &url]).spawn().ok(); }
-            #[cfg(target_os = "macos")]
-            { std::process::Command::new("open").arg(&url).spawn().ok(); }
-          }
-          Err(e) => {
-            eprintln!("Upload failed: {e}");
-            use tauri_plugin_notification::NotificationExt;
-            app2.notification()
-              .builder()
-              .title("Upload failed")
-              .body(&e.to_string())
-              .show()
-              .ok();
-          }
-        }
-      });
+      eprintln!("Upload to catbox.moe is disabled (module removed)");
     }
 
     tray::refresh_tray_menu(&app_bg);
-    notify_capture(&app_bg, filepath_str_bg.as_deref());
   });
 
   Ok(CaptureResultDto {
@@ -188,8 +152,8 @@ fn finalize_capture_with_toggle(app: &AppHandle, img: &RgbaImage, toggle_save: b
 }
 
 
-/// Prepare a delayed capture: save params, close overlay, open countdown window.
-/// The countdown window self-drives its timer and calls execute_delayed_capture when done.
+/// 准备延迟截图：保存参数、关闭 overlay、打开倒计时窗口
+/// 倒计时窗口自行驱动定时器，完成后调用 execute_delayed_capture
 #[tauri::command]
 pub async fn prepare_delayed_capture(
   app: AppHandle,
@@ -227,15 +191,7 @@ pub async fn prepare_delayed_capture(
     }).ok();
   }
 
-  // On macOS, overlay sends logical coords (xcapScale=1) which Tauri's
-  // .position()/.inner_size() accept directly. On Windows, overlay sends
-  // physical coords that need conversion via the coords module.
-  #[cfg(target_os = "macos")]
-  let (cx, cy, cw, ch) = {
-    // Coords are already logical — use directly
-    (pos_x, pos_y, 80.0, 80.0)
-  };
-  #[cfg(not(target_os = "macos"))]
+  // Windows: overlay sends physical coords that need conversion via the coords module
   let (cx, cy, cw, ch) = {
     use crate::coords::{self, ScreenPoint, ScreenSize};
     let countdown_phys = ScreenPoint { x: pos_x, y: pos_y };
@@ -268,9 +224,7 @@ pub async fn prepare_delayed_capture(
     if sw > 0.0 && sh > 0.0 {
       let pad = 3.0;
 
-      #[cfg(target_os = "macos")]
-      let (bx, by, bw, bh) = (sx - pad, sy - pad, sw + pad * 2.0, sh + pad * 2.0);
-      #[cfg(not(target_os = "macos"))]
+      // Windows: 需要坐标转换
       let (bx, by, bw, bh) = {
         use crate::coords::{self, ScreenPoint, ScreenSize};
         let border_pos = ScreenPoint { x: sx - pad, y: sy - pad };
@@ -304,9 +258,9 @@ pub async fn prepare_delayed_capture(
   Ok(())
 }
 
-/// Run a capture delay from Rust (for live mode where the daemon handles mouse input).
-/// Shows countdown + selection border, waits for the delay, then cleans up.
-/// Returns Ok(()) when delay completes, Err if cancelled.
+/// 从 Rust 运行捕获延迟（用于 live 模式，daemon 处理鼠标输入）
+/// 显示倒计时 + 选择边框，等待延迟完成，然后清理
+/// 返回 Ok(()) 表示延迟完成，Err 表示已取消
 pub async fn run_capture_delay(
   app: &AppHandle,
   delay_secs: u32,
@@ -314,11 +268,7 @@ pub async fn run_capture_delay(
 ) -> Result<(), AppError> {
   use tauri::{WebviewUrl, WebviewWindowBuilder};
 
-  // Daemon now sends logical screen points (macOS) or physical pixels (Windows).
-  // Tauri .position()/.inner_size() expect logical coords.
-  #[cfg(target_os = "macos")]
-  let scale = 1.0;  // already logical
-  #[cfg(not(target_os = "macos"))]
+  // Windows: daemon 发送物理像素，Tauri 期望逻辑坐标
   let scale = {
     if let Ok(Some(mon)) = app.primary_monitor() {
       mon.scale_factor()
@@ -429,7 +379,7 @@ pub async fn run_capture_delay(
   }
 }
 
-/// Cancel a delayed capture (e.g. user pressed ESC during countdown).
+/// 取消延迟截图（例如用户在倒计时期间按 ESC）
 #[tauri::command]
 pub fn cancel_delayed_capture(app: AppHandle) {
   app.state::<Mutex<AppState>>().lock_or_recover().delayed_capture = None;
@@ -456,7 +406,7 @@ pub fn cancel_delayed_capture(app: AppHandle) {
   });
 }
 
-/// Execute a delayed capture using previously saved params. Called by the countdown window.
+/// 执行延迟截图 - 使用之前保存的参数，由倒计时窗口调用
 #[tauri::command]
 pub async fn execute_delayed_capture(app: AppHandle) -> Result<(), AppError> {
   // Hide countdown and border windows, wait for de-render, then destroy.
@@ -533,9 +483,10 @@ pub async fn execute_delayed_capture(app: AppHandle) -> Result<(), AppError> {
   Ok(())
 }
 
-/// Delayed capture entry points -- used by both hotkey and tray handlers.
-/// Centralizes the delay-then-capture pattern so callers don't duplicate it.
+/// 延迟截图入口点 - 快捷键和托盘处理程序使用
+/// 集中延迟-然后-截图的模式，避免调用者重复代码
 
+/// 延迟区域截图 - 打开 overlay 选择区域
 pub fn delayed_region_capture(app: &AppHandle) {
   // No pre-overlay delay for region -- delay happens after selection
   if let Err(e) = overlay::open_overlay(app) {
@@ -543,13 +494,15 @@ pub fn delayed_region_capture(app: &AppHandle) {
   }
 }
 
+/// 延迟窗口截图 - 打开 overlay 窗口模式
 pub fn delayed_window_capture(app: &AppHandle) {
-  // No pre-overlay delay for window -- delay happens after selection
+  // 窗口模式无预延迟 - 延迟在选择后发生
   if let Err(e) = overlay::open_overlay_with_mode(app, "window") {
     eprintln!("Window capture failed: {e}");
   }
 }
 
+/// 延迟全屏截图 - 根据配置决定是否显示倒计时
 pub fn delayed_fullscreen_capture(app: &AppHandle) {
   let (mode, delay) = {
     let s = app.state::<Mutex<AppState>>();
@@ -620,32 +573,73 @@ pub fn delayed_fullscreen_capture(app: &AppHandle) {
   }
 }
 
+/// 延迟 OCR 截图 - 打开 overlay OCR 模式
 pub fn delayed_ocr_capture(app: &AppHandle) {
-  // No pre-overlay delay for OCR -- delay happens after selection
+  // OCR 模式无预延迟 - 延迟在选择后发生
   if let Err(e) = overlay::open_overlay_with_mode(app, "ocr") {
     eprintln!("OCR overlay failed: {e}");
   }
 }
 
-// -- Capture commands --
+// -- 悬浮窗辅助命令：包装为非 Tauri command 的公开函数 --
 
+/// OCR 截图（悬浮窗调用）
+#[tauri::command]
+pub fn trigger_ocr_capture(app: AppHandle) {
+  delayed_ocr_capture(&app);
+}
+
+/// 区域录制入口（悬浮窗调用）— 打开 overlay 选择区域后自动开始录制
+#[tauri::command]
+pub fn start_region_recording_ui(app: AppHandle) {
+  if let Err(e) = overlay::open_overlay_with_mode(&app, "record_region") {
+    eprintln!("Record region overlay failed: {e}");
+  }
+}
+
+/// 标注文件对话框（悬浮窗调用）
+#[tauri::command]
+pub async fn annotate_file_dialog(app: AppHandle) {
+  use tauri_plugin_dialog::DialogExt;
+  if let Some(path) = app.dialog().file()
+    .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
+    .blocking_pick_file()
+  {
+    if let Err(e) = annotate_file_from_path(&app, &std::path::PathBuf::from(path.to_string())) {
+      eprintln!("Annotate file failed: {e}");
+    }
+  }
+}
+
+/// 退出应用（悬浮窗调用）
+#[tauri::command]
+pub fn exit_app(app: AppHandle) {
+  app.exit(0);
+}
+
+// -- 截图命令 --
+
+/// 触发区域截图 - 打开 overlay 选择区域
 #[tauri::command]
 pub fn trigger_region_capture(app: AppHandle) -> Result<(), AppError> {
   overlay::open_overlay(&app)
 }
 
+/// 触发全屏截图 - 直接执行全屏截图
 #[tauri::command]
 pub async fn trigger_fullscreen_capture(app: AppHandle) -> Result<CaptureResultDto, AppError> {
   do_fullscreen_capture(&app).await
 }
 
+/// 触发窗口截图 - 打开 overlay 窗口模式
 #[tauri::command]
 pub fn trigger_window_capture(app: AppHandle) -> Result<(), AppError> {
   overlay::open_overlay_with_mode(&app, "window")
 }
 
+/// 执行全屏截图 - 包含防重复检查和状态管理
 pub async fn do_fullscreen_capture(app: &AppHandle) -> Result<CaptureResultDto, AppError> {
-  // Guard against duplicate captures and concurrent annotation
+  // 防止重复截图和并发批注
   {
     let s = app.state::<Mutex<AppState>>();
     let mut state = s.lock_or_recover();
@@ -663,6 +657,7 @@ pub async fn do_fullscreen_capture(app: &AppHandle) -> Result<CaptureResultDto, 
   result
 }
 
+/// 全屏截图内部实现 - 实际执行截图逻辑
 async fn do_fullscreen_capture_inner(app: &AppHandle) -> Result<CaptureResultDto, AppError> {
   let t0 = std::time::Instant::now();
   let fullscreen_mode = app.state::<Mutex<AppState>>().lock_or_recover().config.fullscreen_mode.clone();
@@ -682,6 +677,7 @@ async fn do_fullscreen_capture_inner(app: &AppHandle) -> Result<CaptureResultDto
   finalize_capture(app, &screen.image)
 }
 
+/// 完成区域截图 - 由前端 overlay 调用
 #[tauri::command]
 pub async fn complete_region_capture(
   app: AppHandle,
@@ -710,6 +706,7 @@ pub async fn complete_region_capture(
   result
 }
 
+/// 区域截图内部实现 - 处理坐标转换和图像裁剪
 async fn complete_region_capture_inner(
   app: &AppHandle,
   x1: u32,
@@ -773,10 +770,10 @@ async fn complete_region_capture_inner(
   result
 }
 
-// -- Native overlay dispatch (called from overlay daemon result handler) --
+// -- 原生 overlay 调度（由 overlay daemon 结果处理程序调用）--
 
-/// Called by the native overlay daemon when a region is selected.
-/// Wraps the existing complete_region_capture_inner with the overlay-specific flow.
+/// 当选择区域时由原生 overlay daemon 调用
+/// 包装现有的 complete_region_capture_inner，添加 overlay 特定流程
 pub async fn complete_region_capture_from_overlay(
   app: &AppHandle,
   x1: i32, y1: i32, x2: i32, y2: i32,
@@ -821,8 +818,8 @@ pub async fn complete_region_capture_from_overlay(
   }
 }
 
-/// Live mode region capture — uses BitBlt to capture just the selected region.
-/// Screen coords are absolute (from daemon). No full-desktop capture needed.
+/// Live 模式区域截图 - 使用 BitBlt 仅捕获选定区域
+/// 屏幕坐标是绝对坐标（来自 daemon），无需全桌面捕获
 async fn complete_region_capture_live(
   app: &AppHandle,
   screen_x: i32, screen_y: i32, w: u32, h: u32,
@@ -857,7 +854,7 @@ async fn complete_region_capture_live(
   result
 }
 
-/// Called by the native overlay daemon when a window is selected.
+/// 当选择窗口时由原生 overlay daemon 调用
 pub async fn complete_window_capture_from_overlay(
   app: &AppHandle,
   left: i32, top: i32, right: i32, bottom: i32,
@@ -875,8 +872,9 @@ pub async fn complete_window_capture_from_overlay(
   complete_window_capture_inner(app, left, top, right, bottom, shift, alt).await
 }
 
-// -- OCR capture command --
+// -- OCR 截图命令 --
 
+/// 完成 OCR 区域截图 - 识别选定区域的文字
 #[tauri::command]
 pub async fn complete_ocr_capture(
   app: AppHandle,
@@ -898,7 +896,7 @@ pub async fn complete_ocr_capture(
   result
 }
 
-/// Called by the native overlay daemon when OCR region is selected.
+/// 由原生 overlay daemon 调用，完成 OCR 区域识别
 pub async fn complete_ocr_capture_from_overlay(
   app: &AppHandle,
   x1: u32, y1: u32, x2: u32, y2: u32,
@@ -906,6 +904,7 @@ pub async fn complete_ocr_capture_from_overlay(
   complete_ocr_capture_inner(app, x1, y1, x2, y2).await
 }
 
+/// OCR 截图内部实现 - 执行图像裁剪和文字识别
 async fn complete_ocr_capture_inner(
   app: &AppHandle,
   x1: u32,
@@ -954,7 +953,7 @@ async fn complete_ocr_capture_inner(
     app.notification()
       .builder()
       .title("OCR")
-      .body("No text recognized")
+      .body("未识别到文字")
       .show()
       .ok();
     return Ok(String::new());
@@ -973,7 +972,7 @@ async fn complete_ocr_capture_inner(
   };
   app.notification()
     .builder()
-    .title("Text copied to clipboard")
+    .title("文字已复制到剪贴板")
     .body(&body)
     .show()
     .ok();
@@ -981,8 +980,9 @@ async fn complete_ocr_capture_inner(
   Ok(text)
 }
 
-// -- OCR from image data (used by annotation editor grab-text tool) --
+// -- 图像 OCR 识别（用于批注编辑器的抓取文字工具）--
 
+/// 对 base64 编码的图像执行 OCR 识别
 #[tauri::command]
 pub async fn ocr_image(
   app: AppHandle,
@@ -1008,7 +1008,7 @@ pub async fn ocr_image(
     app.notification()
       .builder()
       .title("OCR")
-      .body("No text recognized")
+      .body("未识别到文字")
       .show()
       .ok();
     return Ok(String::new());
@@ -1025,7 +1025,7 @@ pub async fn ocr_image(
   };
   app.notification()
     .builder()
-    .title("Text copied to clipboard")
+    .title("文字已复制到剪贴板")
     .body(&body)
     .show()
     .ok();
@@ -1033,8 +1033,9 @@ pub async fn ocr_image(
   Ok(text)
 }
 
-// -- Window capture commands --
+// -- 窗口捕获命令 --
 
+/// 获取光标位置的窗口信息
 #[tauri::command]
 pub fn get_window_at_cursor(app: AppHandle) -> Option<window_capture::WindowRect> {
   let exclude_id = app.state::<Mutex<AppState>>().lock_or_recover().overlay_window_id;
@@ -1042,6 +1043,7 @@ pub fn get_window_at_cursor(app: AppHandle) -> Option<window_capture::WindowRect
   window_capture::get_window_rect_at(cx, cy, exclude_id)
 }
 
+/// 完成窗口截图 - 由前端 overlay 调用
 #[tauri::command]
 pub async fn complete_window_capture(
   app: AppHandle,
@@ -1070,6 +1072,7 @@ pub async fn complete_window_capture(
   result
 }
 
+/// 窗口截图内部实现 - 处理坐标转换和图像裁剪
 async fn complete_window_capture_inner(
   app: &AppHandle,
   left: i32,
@@ -1150,13 +1153,15 @@ async fn complete_window_capture_inner(
   finalize_capture_with_toggle(app, &image, toggle_save)
 }
 
-// -- Monitor selection commands --
+// -- 显示器选择命令 --
 
+/// 获取显示器列表信息
 #[tauri::command]
 pub fn get_monitor_list() -> Result<Vec<capture::MonitorInfo>, AppError> {
   capture::get_monitor_info()
 }
 
+/// 完成选择显示器截图 - 捕获指定显示器
 #[tauri::command]
 pub async fn complete_select_screen_capture(
   app: AppHandle,
@@ -1184,11 +1189,11 @@ pub async fn complete_select_screen_capture(
   finalize_capture(&app, &screen.image)
 }
 
-// -- Annotation commands --
+// -- 批注命令 --
 
-/// Store image for annotation and open the editor window.
-/// Sets `is_annotating` to block concurrent captures while the editor is open.
-/// Writes image to a temp JPEG file loaded via asset protocol (no base64 IPC).
+/// 存储图像并打开批注编辑器窗口
+/// 设置 is_annotating 以阻止并发截图
+/// 将图像写入临时文件，通过 asset 协议加载（无 base64 IPC 开销）
 async fn open_annotation_for_image(
   app: &AppHandle,
   image: image::RgbaImage,
@@ -1227,8 +1232,7 @@ async fn open_annotation_for_image(
   })
 }
 
-/// Annotation editor: fetch the temp file path for the annotation image.
-/// The frontend loads this via Tauri's asset protocol (convertFileSrc).
+/// 批注编辑器：获取临时文件路径 - 前端通过 Tauri 的 asset 协议加载
 #[tauri::command]
 pub fn get_pending_annotation(app: AppHandle) -> Result<(String, u32, u32), AppError> {
   let s = app.state::<Mutex<AppState>>();
@@ -1244,8 +1248,7 @@ pub fn get_pending_annotation(app: AppHandle) -> Result<(String, u32, u32), AppE
   Ok((path, w, h))
 }
 
-/// Return raw RGBA pixel data for the annotation image via IPC.
-/// Vec<u8> is sent as binary ArrayBuffer by Tauri — no encoding overhead.
+/// 通过 IPC 返回原始 RGBA 像素数据 - Tauri 将 Vec<u8> 作为二进制 ArrayBuffer 发送
 #[tauri::command]
 pub fn get_pending_annotation_data(app: AppHandle) -> Result<(Vec<u8>, u32, u32), AppError> {
   let t0 = std::time::Instant::now();
@@ -1264,7 +1267,7 @@ pub fn get_pending_annotation_data(app: AppHandle) -> Result<(Vec<u8>, u32, u32)
   Ok((data, w, h))
 }
 
-/// Annotation editor: fetch modifier-to-tool config.
+/// 批注编辑器：获取修饰键到工具的配置映射
 #[tauri::command]
 pub fn get_annotation_config(app: AppHandle) -> AnnotationConfigDto {
   let s = app.state::<Mutex<AppState>>();
@@ -1281,9 +1284,9 @@ pub fn get_annotation_config(app: AppHandle) -> AnnotationConfigDto {
   }
 }
 
-/// Annotation editor: save the composited annotated image.
-/// Receives the final image as a base64-encoded PNG from the canvas.
-/// If annotation_source_path is set (file annotation), saves next to the original.
+/// 批注编辑器：保存合成后的批注图像
+/// 接收 base64 编码的 PNG 图像
+/// 如果 annotation_source_path 已设置（文件批注），保存在原文件旁边
 #[tauri::command]
 pub async fn save_annotated_capture(
   app: AppHandle,
@@ -1324,7 +1327,7 @@ pub async fn save_annotated_capture(
   Ok(result)
 }
 
-/// Save annotated image next to the original file as "name-annotated.ext".
+/// 在原文件旁边保存批注图像，文件名为 "name-annotated.ext"
 fn save_annotated_beside(
   source: &PathBuf,
   img: &RgbaImage,
@@ -1357,7 +1360,6 @@ fn save_annotated_beside(
     state.last_saved_path = Some(out_path);
   }
   tray::refresh_tray_menu(app);
-  notify_capture(app, Some(&filepath_str));
 
   // Also copy to clipboard if configured
   let config = app.state::<Mutex<AppState>>().lock_or_recover().config.clone();
@@ -1371,7 +1373,33 @@ fn save_annotated_beside(
   Ok(CaptureResultDto { filepath: Some(filepath_str), copied_to_clipboard: copied })
 }
 
-/// Open the annotation editor for an existing image file on disk.
+/// 独立批注功能 - 全屏截图后打开批注画布
+/// 不保存文件到磁盘，仅在批注编辑器中展示截图供标注
+#[tauri::command]
+pub async fn start_annotation(app: AppHandle) -> Result<(), AppError> {
+  // 防止重复截图和并发批注/录制
+  {
+    let s = app.state::<Mutex<AppState>>();
+    let mut state = s.lock_or_recover();
+    if state.is_capturing || state.is_annotating || state.is_recording {
+      return Ok(());
+    }
+    state.is_capturing = true;
+  }
+
+  // 全屏截图
+  let screen = capture::capture_all_monitors()?;
+
+  // 重置截图标志（批注窗口有自己的状态管理）
+  app.state::<Mutex<AppState>>().lock_or_recover().is_capturing = false;
+
+  // 打开批注窗口
+  open_annotation_for_image(&app, screen.image).await?;
+
+  Ok(())
+}
+
+/// 为磁盘上的现有图像文件打开批注编辑器
 pub fn annotate_file_from_path(app: &AppHandle, path: &std::path::Path) -> Result<(), AppError> {
   // Block if already capturing/annotating
   {
@@ -1413,13 +1441,13 @@ pub fn annotate_file_from_path(app: &AppHandle, path: &std::path::Path) -> Resul
   Ok(())
 }
 
-/// Tauri command wrapper for annotate_file_from_path (used by tray file picker).
+/// Tauri 命令包装 - 用于托盘文件选择器的 annotate_file_from_path
 #[tauri::command]
 pub async fn annotate_file(app: AppHandle, path: String) -> Result<(), AppError> {
   annotate_file_from_path(&app, std::path::Path::new(&path))
 }
 
-/// Annotation editor: discard without saving.
+/// 批注编辑器：取消不保存
 #[tauri::command]
 pub async fn cancel_annotation(app: AppHandle) {
   if let Some(win) = app.get_webview_window("annotation") {
@@ -1429,6 +1457,7 @@ pub async fn cancel_annotation(app: AppHandle) {
   tauri::async_runtime::spawn(async move { overlay::close_annotation_window(&app2); });
 }
 
+/// 取消截图操作 - 关闭 overlay
 #[tauri::command]
 pub async fn cancel_capture(app: AppHandle) -> Result<(), AppError> {
   if let Some(overlay) = app.get_webview_window("overlay") {
@@ -1439,13 +1468,15 @@ pub async fn cancel_capture(app: AppHandle) -> Result<(), AppError> {
   Ok(())
 }
 
-// -- Config commands --
+// -- 配置命令 --
 
+/// 获取当前配置
 #[tauri::command]
 pub fn get_config(app: AppHandle) -> crate::config::AppConfig {
   app.state::<Mutex<AppState>>().lock_or_recover().config.clone()
 }
 
+/// 保存配置 - 包含验证逻辑
 #[tauri::command]
 pub async fn save_config(
   app: AppHandle,
@@ -1537,11 +1568,13 @@ pub async fn save_config(
   Ok(())
 }
 
+/// 获取默认配置
 #[tauri::command]
 pub fn get_default_config() -> crate::config::AppConfig {
   crate::config::AppConfig::default()
 }
 
+/// 打开文件夹选择对话框
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, AppError> {
   use tauri_plugin_dialog::DialogExt;
@@ -1549,6 +1582,7 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, AppError> {
   Ok(folder.map(|p| p.to_string()))
 }
 
+/// 验证保存文件夹是否有效
 #[tauri::command]
 pub fn validate_save_folder(folder: String) -> String {
   let path = std::path::PathBuf::from(&folder);
@@ -1580,9 +1614,9 @@ pub fn validate_save_folder(folder: String) -> String {
   }
 }
 
-// -- Utility --
+// -- 工具函数 --
 
-/// Crop with bounds clamping to prevent panics from out-of-range coordinates.
+/// 带边界检查的裁剪 - 防止越界坐标导致 panic
 fn safe_crop(img: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> Result<RgbaImage, AppError> {
   let iw = img.width();
   let ih = img.height();
@@ -1596,10 +1630,10 @@ fn safe_crop(img: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> Result<RgbaImag
   Ok(image::imageops::crop_imm(img, x, y, w, h).to_image())
 }
 
-/// Pre-create the settings window hidden at startup so it opens instantly.
+/// 启动时预创建设置窗口（隐藏状态），以便打开时立即显示
 pub fn precreate_settings_window(app: &AppHandle) {
   WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-    .title("QuickShotter Settings")
+    .title("胡氏屏保 设置")
     .inner_size(480.0, 620.0)
     .resizable(false)
     .center()
@@ -1609,11 +1643,13 @@ pub fn precreate_settings_window(app: &AppHandle) {
     .ok();
 }
 
+/// 显示设置窗口
 #[tauri::command]
 pub fn show_settings(app: AppHandle) {
   show_settings_window(&app);
 }
 
+/// 显示设置窗口的内部实现
 pub fn show_settings_window(app: &AppHandle) {
   if let Some(window) = app.get_webview_window("settings") {
     window.show().ok();
@@ -1628,67 +1664,9 @@ pub fn show_settings_window(app: &AppHandle) {
   }
 }
 
-fn notify_capture(app: &AppHandle, filepath: Option<&str>) {
-  use tauri_plugin_notification::NotificationExt;
+// -- 录制辅助函数 --
 
-  let (title, body) = match filepath {
-    Some(fp) => {
-      let filename = std::path::Path::new(fp)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "screenshot".to_string());
-      ("Screenshot saved".to_string(), filename)
-    }
-    None => ("Screenshot captured".to_string(), "Copied to clipboard".to_string()),
-  };
-
-  let mut builder = app.notification()
-    .builder()
-    .title(&title)
-    .body(&body);
-  if let Some(fp) = filepath {
-    builder = builder.extra("filepath", fp);
-  }
-  match builder.show() {
-    Ok(_) => eprintln!("[notification] sent: {title}"),
-    Err(e) => eprintln!("[notification] failed: {e}"),
-  }
-}
-
-// -- Catbox upload --
-
-/// Upload a capture from in-memory image history by index.
-pub async fn upload_image_by_index(app: AppHandle, index: usize) -> Result<String, AppError> {
-  let img = {
-    let s = app.state::<Mutex<AppState>>();
-    let state = s.lock_or_recover();
-    state.image_history.get(index)
-      .map(|(_, img)| img.clone())
-      .ok_or_else(|| AppError::Upload("Capture not found in history".to_string()))?
-  };
-
-  let url = crate::catbox::upload(&img).await?;
-  capture::copy_text_to_clipboard(&url)?;
-
-  use tauri_plugin_notification::NotificationExt;
-  app.notification()
-    .builder()
-    .title("Uploaded to catbox.moe")
-    .body(&url)
-    .show()
-    .ok();
-
-  // Open in default browser
-  #[cfg(target_os = "windows")]
-  { std::process::Command::new("cmd").args(["/c", "start", &url]).spawn().ok(); }
-  #[cfg(target_os = "macos")]
-  { std::process::Command::new("open").arg(&url).spawn().ok(); }
-
-  Ok(url)
-}
-
-// -- Recording helpers --
-
+/// 打开录制指示器窗口（显示录制时间和停止按钮）
 fn open_recording_indicator(app: &AppHandle, pos: Option<(f64, f64)>) {
   if app.get_webview_window("recording-indicator").is_some() {
     return;
@@ -1711,13 +1689,57 @@ fn open_recording_indicator(app: &AppHandle, pos: Option<(f64, f64)>) {
   }
 }
 
+/// 关闭录制指示器窗口
 fn close_recording_indicator(app: &AppHandle) {
   if let Some(win) = app.get_webview_window("recording-indicator") {
     win.destroy().ok();
   }
 }
 
+/// 显示悬浮窗 — 可移动的迷你操作面板，功能与托盘菜单一致
+#[tauri::command]
+pub fn show_floating_panel(app: AppHandle) {
+  use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+  // 已存在则聚焦
+  if let Some(win) = app.get_webview_window("floating-panel") {
+    win.show().ok();
+    win.set_focus().ok();
+    return;
+  }
+
+  let builder = WebviewWindowBuilder::new(&app, "floating-panel", WebviewUrl::App("floating-panel.html".into()))
+    .title("胡氏屏保")
+    .decorations(false)
+    .always_on_top(true)
+    .resizable(false)
+    .inner_size(220.0, 380.0)
+    .skip_taskbar(true)
+    .visible(false);
+
+  if let Ok(win) = builder.build() {
+    // 定位到鼠标光标位置
+    #[cfg(target_os = "windows")]
+    {
+      use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+      let mut pt = windows::Win32::Foundation::POINT { x: 0, y: 0 };
+      unsafe { let _ = GetCursorPos(&mut pt); }
+      let _ = win.set_position(tauri::PhysicalPosition::new(pt.x as i32, pt.y as i32));
+    }
+    win.show().ok();
+    win.set_focus().ok();
+  }
+}
+
+/// 关闭悬浮窗
+#[tauri::command]
+pub fn hide_floating_panel(app: AppHandle) {
+  if let Some(win) = app.get_webview_window("floating-panel") {
+    win.destroy().ok();
+  }
+}
+
+/// 构建录制管道配置 - 根据配置创建 PipelineConfig
 fn build_pipeline_config(
   config: &crate::config::AppConfig,
   region: Option<crate::recording::RecordingRegion>,
@@ -1752,6 +1774,7 @@ fn build_pipeline_config(
   })
 }
 
+/// 发送录制完成通知
 fn notify_recording(app: &AppHandle, path: &std::path::Path) {
   use tauri_plugin_notification::NotificationExt;
   let filename = path
@@ -1767,7 +1790,7 @@ fn notify_recording(app: &AppHandle, path: &std::path::Path) {
     .ok();
 }
 
-/// Reveal a file in the system file explorer.
+/// 在系统文件管理器中显示文件
 #[tauri::command]
 pub fn reveal_file(path: String) {
   let p = std::path::PathBuf::from(&path);
@@ -1776,26 +1799,26 @@ pub fn reveal_file(path: String) {
   }
 }
 
-// -- Recording commands --
+// -- 录制命令 --
 
+/// 录制结果数据传输对象
 #[derive(serde::Serialize)]
 pub struct RecordingResultDto {
-  pub filepath: Option<String>,
-  pub duration_secs: f64,
-  pub format: String,
+  pub filepath: Option<String>,       // 录制文件路径
+  pub duration_secs: f64,             // 录制时长（秒）
+  pub format: String,                 // 录制格式（mp4/gif）
 }
 
+/// 录制状态数据传输对象
 #[derive(serde::Serialize)]
 pub struct RecordingStateDto {
-  pub is_recording: bool,
-  pub elapsed_secs: f64,
-  pub format: String,
-  pub saved_filepath: Option<String>,
+  pub is_recording: bool,             // 是否正在录制
+  pub elapsed_secs: f64,              // 已录制时长（秒）
+  pub format: String,                 // 录制格式
+  pub saved_filepath: Option<String>, // 已保存的文件路径
 }
 
-/// Toggle fullscreen recording on/off.
-/// If not recording: start recording the entire screen.
-/// If already recording: stop and save.
+/// 切换全屏录制 - 如果未录制则开始，已录制则停止保存
 #[tauri::command]
 pub async fn toggle_recording(app: AppHandle) -> Result<RecordingResultDto, AppError> {
   let is_recording = app.state::<Mutex<AppState>>().lock_or_recover().is_recording;
@@ -1805,7 +1828,7 @@ pub async fn toggle_recording(app: AppHandle) -> Result<RecordingResultDto, AppE
     return stop_recording(app).await;
   }
 
-  // Guard: can't record while capturing or annotating
+  // 防止在截图或批注时录制
   let config = {
     let s = app.state::<Mutex<AppState>>();
     let state = s.lock_or_recover();
@@ -1815,13 +1838,7 @@ pub async fn toggle_recording(app: AppHandle) -> Result<RecordingResultDto, AppE
     state.config.clone()
   };
 
-  #[cfg(target_os = "macos")]
-  let capture_source = {
-    let displays = crate::sccapture_mac::get_displays()?;
-    let d = displays.first().ok_or_else(|| AppError::Recording("No displays found".to_string()))?;
-    crate::recording::CaptureSource::SCStream { display_id: d.display_id, scale: d.scale }
-  };
-  #[cfg(not(target_os = "macos"))]
+  // Windows: 使用 xcap 单显示器捕获
   let capture_source = crate::recording::CaptureSource::SingleMonitor(0);
 
   let pipeline_config = build_pipeline_config(&config, None, capture_source)?;
@@ -1843,7 +1860,7 @@ pub async fn toggle_recording(app: AppHandle) -> Result<RecordingResultDto, AppE
   Ok(RecordingResultDto { filepath: None, duration_secs: 0.0, format: config.recording_format })
 }
 
-/// Start recording a specific region (called from overlay while it's still open).
+/// 开始区域录制（从覆盖层调用，录制指定区域内容）
 #[tauri::command]
 pub async fn start_region_recording(
   app: AppHandle,
@@ -1860,56 +1877,24 @@ pub async fn start_region_recording(
     if state.is_annotating || state.is_recording {
       return Ok(());
     }
-    // Set recording flag early to prevent duplicate starts from rapid calls.
-    // Cleared on error below.
+    // 提前设置录制标志，防止快速调用导致重复启动
+    // 错误时清除此标志
     state.is_recording = true;
-    // Clear capturing flag: overlay stays open but transitions to recording boundary mode
+    // 清除捕获标志：覆盖层保持打开但切换到录制边界模式
     state.is_capturing = false;
     state.config.clone()
   };
 
-  // The overlay spans the full virtual desktop, so (x, y) are physical pixel
-  // offsets from the overlay's top-left corner (= desktop bounds origin).
+  // 覆盖层跨越整个虚拟桌面，因此(x, y)是相对于覆盖层左上角（=桌面边界原点）的物理像素偏移
   let bounds = capture::get_desktop_bounds()?;
 
-  #[cfg(target_os = "macos")]
+  // 立即隐藏覆盖层，以便xcap捕获真实屏幕内容而非覆盖层
+  if let Some(overlay) = app.get_webview_window("overlay") {
+    overlay.hide().ok();
+  }
+
+  // Windows: 使用 xcap 显示器查找包含的显示设备
   let (region, capture_source) = {
-    // On macOS, overlay sends coords in logical points (xcapScale=1) and
-    // bounds from get_desktop_bounds() is also logical (xcap returns logical
-    // on macOS). SCK display coords are logical too. No scale conversion needed.
-    let displays = crate::sccapture_mac::get_displays()?;
-    if displays.is_empty() {
-      return Err(AppError::Recording("No displays found".to_string()));
-    }
-
-    // All coords are logical points on macOS
-    let abs_x = x as i32 + bounds.x;
-    let abs_y = y as i32 + bounds.y;
-    let abs_r = abs_x + width as i32;
-    let abs_b = abs_y + height as i32;
-
-    // Find display containing the selection (all in logical points)
-    let target = displays.iter().find(|d| {
-      abs_x >= d.x && abs_y >= d.y
-        && abs_r <= d.x + d.width as i32
-        && abs_b <= d.y + d.height as i32
-    }).unwrap_or(&displays[0]);
-
-    // Make region display-local (subtract display origin in logical points)
-    let adj_x = (abs_x - target.x).max(0) as u32;
-    let adj_y = (abs_y - target.y).max(0) as u32;
-    eprintln!("recording: SCStream display={} overlay=({},{} {}x{}) adjusted=({},{}) scale={:.1}",
-      target.display_id, x, y, width, height, adj_x, adj_y, target.scale);
-
-    (
-      crate::recording::RecordingRegion { x: adj_x, y: adj_y, width, height },
-      crate::recording::CaptureSource::SCStream { display_id: target.display_id, scale: target.scale },
-    )
-  };
-
-  #[cfg(not(target_os = "macos"))]
-  let (region, capture_source) = {
-    // Windows: use xcap monitors to find the containing display
     let monitors = xcap::Monitor::all().map_err(|e| AppError::Recording(format!("Failed to enumerate monitors: {e}")))?;
     if monitors.is_empty() {
       return Err(AppError::Recording("No monitors found".to_string()));
@@ -1933,19 +1918,26 @@ pub async fn start_region_recording(
     }
 
     if let Some(idx) = single_monitor {
+      // 使用 xcap 的 capture_image() 捕获整屏，然后裁剪到指定区域
+      // xcap 坐标系是显示器相对坐标 (overlay 坐标)
       let mon = &monitors[idx];
       let mon_x = mon.x().unwrap_or(0);
       let mon_y = mon.y().unwrap_or(0);
-      let adj_x = (abs_x - mon_x).max(0) as u32;
-      let adj_y = (abs_y - mon_y).max(0) as u32;
-      eprintln!("recording: single-monitor[{}] overlay=({},{} {}x{}) adjusted=({},{})",
-        idx, x, y, width, height, adj_x, adj_y);
+
+      // 转换为显示器相对坐标：overlay坐标 - 显示器位置
+      // 这样 capture_loop 中的裁剪操作才能正确定位到捕获图像上的区域
+      let rel_x = x.saturating_sub(mon_x as u32);
+      let rel_y = y.saturating_sub(mon_y as u32);
+
+      eprintln!("recording: SingleMonitor[{}] overlay=({},{} {}x{}) monitor_pos=({},{}) relative=({},{} {}x{})",
+        idx, x, y, width, height, mon_x, mon_y, rel_x, rel_y, width, height);
       (
-        crate::recording::RecordingRegion { x: adj_x, y: adj_y, width, height },
+        crate::recording::RecordingRegion { x: rel_x, y: rel_y, width, height },
         crate::recording::CaptureSource::SingleMonitor(idx),
       )
     } else {
-      eprintln!("recording: cross-monitor overlay=({},{} {}x{}) abs=({},{} -> {},{})",
+      // 跨显示器区域（回退到全桌面捕获）
+      eprintln!("recording: cross-monitor (fallback) overlay=({},{} {}x{}) abs=({},{} -> {},{})",
         x, y, width, height, abs_x, abs_y, abs_r, abs_b);
       (
         crate::recording::RecordingRegion { x, y, width, height },
@@ -1954,6 +1946,7 @@ pub async fn start_region_recording(
     }
   };
 
+  // 构建管道配置，失败时重置录制标志
   let pipeline_config = match build_pipeline_config(&config, Some(region.clone()), capture_source) {
     Ok(c) => c,
     Err(e) => {
@@ -1961,6 +1954,7 @@ pub async fn start_region_recording(
       return Err(e);
     }
   };
+  // 启动录制管道，失败时重置录制标志
   let handle = match crate::recording::pipeline::start_pipeline(pipeline_config) {
     Ok(h) => h,
     Err(e) => {
@@ -1980,25 +1974,18 @@ pub async fn start_region_recording(
 
   tray::refresh_tray_menu(&app);
 
-  // Position indicator at the top-left of the selection region.
-  // indicator_x/Y are CSS pixel offsets within the overlay, which starts
-  // at the desktop bounds origin.
+  // 将录制指示器定位在选择区域的左上角
+  // indicator_x/Y 是覆盖层内的 CSS 像素偏移，覆盖层从桌面边界原点开始
   let indicator_pos = match (indicator_x, indicator_y) {
     (Some(ix), Some(iy)) => Some((bounds.x as f64 + ix, bounds.y as f64 + iy)),
     _ => None,
   };
   open_recording_indicator(&app, indicator_pos);
 
-  // Show recording border via the GPU overlay daemon (click-through, native).
-  overlay::show_recording_border(
-    x as i32, y as i32, width, height,
-    &capture::DesktopBounds { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
-  );
-
   Ok(())
 }
 
-/// Stop the current recording and save the file.
+/// 停止当前录制并保存文件
 #[tauri::command]
 pub async fn stop_recording(app: AppHandle) -> Result<RecordingResultDto, AppError> {
   let (was_recording, elapsed, format, pipeline, copy_to_clip) = {
@@ -2023,14 +2010,14 @@ pub async fn stop_recording(app: AppHandle) -> Result<RecordingResultDto, AppErr
     return Err(AppError::Recording("Not currently recording".to_string()));
   }
 
-  // Close recording boundary overlay if it's still open
+  // 关闭录制边界覆盖层（如果仍然打开）
   if let Some(overlay) = app.get_webview_window("overlay") {
     overlay.destroy().ok();
   }
   tray::refresh_tray_menu(&app);
 
-  // Wait for pipeline to finish on a blocking thread (it joins two threads).
-  // The indicator window auto-closes via polling (sees is_recording=false).
+  // 在阻塞线程上等待管道完成（它连接两个线程）
+  // 指示器窗口通过轮询自动关闭（检测到 is_recording=false）
   let output_path = if let Some(handle) = pipeline {
     let result = tauri::async_runtime::spawn_blocking(move || {
       handle.stop_and_wait()
@@ -2040,14 +2027,14 @@ pub async fn stop_recording(app: AppHandle) -> Result<RecordingResultDto, AppErr
         let exists = path.exists();
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         eprintln!("recording: stop_and_wait returned path={:?} exists={} size={}", path, exists, size);
-        // Add to capture history
+        // 添加到截图历史记录
         let s = app.state::<Mutex<AppState>>();
         let mut state = s.lock_or_recover();
         state.add_to_history(path.clone());
         state.last_saved_path = Some(path.clone());
         drop(state);
         tray::refresh_tray_menu(&app);
-        // Copy recording file to clipboard (like Ctrl+C on a file)
+        // 复制录制文件到剪贴板（类似于对文件按 Ctrl+C）
         if copy_to_clip {
           if let Err(e) = capture::copy_file_to_clipboard(&path) {
             eprintln!("Failed to copy recording to clipboard: {e}");
@@ -2058,7 +2045,7 @@ pub async fn stop_recording(app: AppHandle) -> Result<RecordingResultDto, AppErr
       }
       Err(e) => {
         eprintln!("recording: pipeline error: {e}");
-        // Still clean up windows on error
+        // 错误时仍需清理窗口
         close_recording_indicator(&app);
         overlay::hide_recording_border();
         return Err(e);
@@ -2068,11 +2055,11 @@ pub async fn stop_recording(app: AppHandle) -> Result<RecordingResultDto, AppErr
     None
   };
 
-  // Hide recording border immediately when recording stops
+  // 录制停止时立即隐藏录制边框
   overlay::hide_recording_border();
 
-  // The indicator manages its own lifecycle (shows "Saved" for ~4s then destroys).
-  // Safety net: if JS fails to close it, Rust cleans up after 6s.
+  // 指示器窗口自行管理生命周期（显示"已保存"约4秒后销毁）
+  // 安全措施：如果 JS 未能关闭它，Rust 在6秒后清理
   let app2 = app.clone();
   tauri::async_runtime::spawn(async move {
     let _ = tauri::async_runtime::spawn_blocking(|| {
@@ -2089,7 +2076,7 @@ pub async fn stop_recording(app: AppHandle) -> Result<RecordingResultDto, AppErr
   })
 }
 
-/// Get current recording state (for the indicator window).
+/// 获取当前录制状态（用于指示器窗口）
 #[tauri::command]
 pub fn get_recording_state(app: AppHandle) -> RecordingStateDto {
   let s = app.state::<Mutex<AppState>>();

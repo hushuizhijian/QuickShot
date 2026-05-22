@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { check } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import type { AppConfig } from './types';
+import { t, initI18nElements } from './i18n';
 
 // Listen for notification clicks to reveal files in Explorer
 addPluginListener('notification', 'actionPerformed', (event: any) => {
@@ -23,29 +24,29 @@ let fullscreenModeSelect: HTMLSelectElement;
 let captureDelaySelect: HTMLSelectElement;
 let annotateCapturesCheckbox: HTMLInputElement;
 
-const TOOL_OPTIONS: { value: string; label: string }[] = [
-  { value: 'freehand', label: 'Freehand' },
-  { value: 'arrow',    label: 'Arrow' },
-  { value: 'oval',     label: 'Oval' },
-  { value: 'rect',     label: 'Rectangle' },
-  { value: 'text',     label: 'Text' },
-  { value: 'step',     label: 'Step' },
-  { value: 'blur',     label: 'Blur' },
-  { value: 'grabtext', label: 'Grab Text' },
+const TOOL_OPTIONS: { value: string; labelKey: string }[] = [
+  { value: 'freehand', labelKey: 'tools.freehand' },
+  { value: 'arrow',    labelKey: 'tools.arrow' },
+  { value: 'oval',     labelKey: 'tools.oval' },
+  { value: 'rect',     labelKey: 'tools.rectangle' },
+  { value: 'text',     labelKey: 'tools.text' },
+  { value: 'step',     labelKey: 'tools.step' },
+  { value: 'blur',     labelKey: 'tools.blur' },
+  { value: 'grabtext', labelKey: 'tools.grabtext' },
 ];
 
 function populateToolSelect(el: HTMLSelectElement, includeNone = false) {
   el.innerHTML = '';
-  for (const { value, label } of TOOL_OPTIONS) {
+  for (const { value, labelKey } of TOOL_OPTIONS) {
     const opt = document.createElement('option');
     opt.value = value;
-    opt.textContent = label;
+    opt.textContent = t(labelKey);
     el.appendChild(opt);
   }
   if (includeNone) {
     const opt = document.createElement('option');
     opt.value = 'none';
-    opt.textContent = 'None';
+    opt.textContent = t('tools.none');
     el.appendChild(opt);
   }
 }
@@ -89,7 +90,7 @@ function initHotkeyRecorder(input: HTMLInputElement, initialValue: string, onCom
 
   input.addEventListener('click', () => {
     state.recording = true;
-    input.value = 'Press a key combination...';
+    input.value = t('shortcuts.pressKeyCombo');
     input.classList.add('recording');
     invoke('suspend_hotkeys');
   });
@@ -314,7 +315,7 @@ function updateDelayState() {
   captureDelaySelect.disabled = isFreeze;
   if (isFreeze) {
     captureDelaySelect.value = '0';
-    captureDelaySelect.title = 'Delay is only available in Live capture mode';
+    captureDelaySelect.title = t('shortcuts.delayOnlyLive');
   } else {
     captureDelaySelect.title = '';
   }
@@ -461,18 +462,18 @@ window.addEventListener('DOMContentLoaded', () => {
   checkUpdateBtn.addEventListener('click', async () => {
     checkUpdateBtn.disabled = true;
     updateStatus.className = 'update-status';
-    updateStatus.textContent = 'Checking for updates...';
+    updateStatus.textContent = t('about.checkingForUpdates');
 
     try {
       const update = await check();
       if (!update) {
-        updateStatus.textContent = 'You are on the latest version.';
+        updateStatus.textContent = t('about.latestVersion');
         updateStatus.classList.add('success');
         checkUpdateBtn.disabled = false;
         return;
       }
 
-      updateStatus.textContent = `Downloading v${update.version}...`;
+      updateStatus.textContent = t('about.downloading', update.version);
 
       let totalBytes = 0;
       let receivedBytes = 0;
@@ -483,17 +484,17 @@ window.addEventListener('DOMContentLoaded', () => {
           receivedBytes += progress.data.chunkLength;
           if (totalBytes > 0) {
             const pct = Math.round((receivedBytes / totalBytes) * 100);
-            updateStatus.textContent = `Downloading v${update.version}... ${pct}%`;
+            updateStatus.textContent = t('about.downloadProgress', update.version, pct);
           }
         } else if (progress.event === 'Finished') {
-          updateStatus.textContent = 'Update installed. Restart to apply.';
+          updateStatus.textContent = t('about.updateInstalled');
           updateStatus.classList.add('success');
         }
       });
 
       restartBtn.style.display = '';
     } catch (e) {
-      updateStatus.textContent = `Update failed: ${e}`;
+      updateStatus.textContent = t('about.updateFailed', String(e));
       updateStatus.classList.add('error');
       checkUpdateBtn.disabled = false;
     }
@@ -538,8 +539,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const btn = (e.target as HTMLElement).closest('button[data-section]') as HTMLElement | null;
     if (!btn) return;
     pendingResetSection = btn.dataset.section!;
-    const label = pendingResetSection === 'all' ? 'All' : btn.textContent!;
-    resetConfirmMsg.innerHTML = `Reset <strong>${label}</strong> settings to defaults?`;
+    const label = pendingResetSection === 'all' ? t('footer.resetAll') : btn.textContent!;
+    resetConfirmMsg.innerHTML = t('footer.resetConfirm', label);
     resetDropdown.style.display = 'none';
     resetConfirm.style.display = 'flex';
   });
@@ -561,6 +562,9 @@ window.addEventListener('DOMContentLoaded', () => {
   // Don't auto-show — the window is pre-created hidden at startup.
   // show_settings_window() in Rust handles making it visible when the user clicks.
   loadConfig();
+
+  // Initialize i18n translations for all data-i18n elements
+  initI18nElements();
 });
 
 function applyDefaults(current: AppConfig, defaults: AppConfig, section: string): AppConfig {

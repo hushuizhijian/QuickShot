@@ -1,13 +1,10 @@
 mod capture;
-#[cfg(target_os = "macos")]
-mod sccapture_mac;
 mod commands;
 mod config;
 mod coords;
 mod context_menu;
 mod error;
 mod hotkeys;
-mod catbox;
 mod ocr;
 mod overlay;
 mod recording;
@@ -15,6 +12,8 @@ mod startup;
 mod state;
 mod tray;
 mod window_capture;
+#[cfg(target_os = "windows")]
+mod windows_capture;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -79,7 +78,6 @@ pub fn run() {
       commands::cancel_capture,
       commands::get_overlay_mode,
       commands::get_overlay_origin,
-      commands::open_permission_settings,
       commands::show_settings,
       commands::get_config,
       commands::save_config,
@@ -99,6 +97,13 @@ pub fn run() {
       commands::toggle_recording,
       commands::stop_recording,
       commands::start_region_recording,
+      commands::start_annotation,
+      commands::start_region_recording_ui,
+      commands::trigger_ocr_capture,
+      commands::annotate_file_dialog,
+      commands::exit_app,
+      commands::show_floating_panel,
+      commands::hide_floating_panel,
       commands::get_recording_state,
       commands::reveal_file,
       commands::annotate_file,
@@ -114,41 +119,11 @@ pub fn run() {
       // macOS release only: install notification delegate so banners show
       // even when app is frontmost. Requires a proper app bundle (crashes
       // in dev builds where the binary isn't bundled).
-      #[cfg(all(target_os = "macos", not(debug_assertions)))]
-      {
-        extern "C" { fn qs_install_notification_delegate(); }
-        unsafe { qs_install_notification_delegate(); }
-      }
-
-      // macOS: set activation policy to Accessory so the app doesn't
-      // appear in Cmd+Tab or the Dock. It's a tray-only app.
-      #[cfg(target_os = "macos")]
-      {
-        extern "C" {
-          fn qs_set_activation_policy_accessory();
-        }
-        unsafe { qs_set_activation_policy_accessory(); }
-      }
 
       let config = config::load_config(&app.handle());
       let launch_on_startup = config.launch_on_startup;
       let explorer_ctx_menu = config.explorer_context_menu;
       app.manage(Mutex::new(state::AppState::new(config)));
-
-      // macOS: check screen recording permission via ScreenCaptureKit.
-      // SCShareableContent.getShareableContent() automatically prompts the user
-      // on first call if permission hasn't been granted. This is reliable and
-      // correctly attributed to QuickShotter.app (unlike CGRequestScreenCaptureAccess).
-      // ScreenCaptureKit permission check — prompts user if not granted.
-      // Skip in debug: child processes inherit parent's TCC attribution
-      // (VS Code terminal), causing the wrong app to be prompted.
-      #[cfg(all(target_os = "macos", not(debug_assertions)))]
-      {
-        match sccapture_mac::check_permission() {
-          Ok(()) => eprintln!("[permission] screen recording granted"),
-          Err(e) => eprintln!("[permission] screen recording check: {e}"),
-        }
-      }
 
       // Sync autostart registry/launch-agent to match config on every launch.
       // Covers the case where the entry was removed externally (reinstall,
@@ -181,15 +156,6 @@ pub fn run() {
       // presses their first hotkey.
       overlay::spawn_daemon();
 
-      // Pre-warm ScreenCaptureKit cache (display list + content filters).
-      // This also triggers the permission prompt on first launch.
-      #[cfg(target_os = "macos")]
-      std::thread::spawn(|| {
-        if let Err(e) = sccapture_mac::check_permission() {
-          eprintln!("[sck] pre-warm failed: {e}");
-        }
-      });
-
       // Pre-create settings window hidden so it opens instantly on first click.
       commands::precreate_settings_window(&app.handle());
 
@@ -212,7 +178,7 @@ pub fn run() {
             use tauri_plugin_notification::NotificationExt;
             update_handle.notification()
               .builder()
-              .title("QuickShotter update available")
+              .title("胡氏屏保 更新可用")
               .body(&format!("v{} is ready — open Settings > About to update.", update.version))
               .show()
               .ok();
@@ -229,13 +195,10 @@ pub fn run() {
       use tauri_plugin_notification::NotificationExt;
       if let Err(e) = hotkeys::register_hotkeys(&app.handle()) {
         eprintln!("Failed to register hotkeys: {e}");
-        #[cfg(target_os = "macos")]
-        let body = format!("Failed to register hotkeys: {}\nCheck System Settings > Privacy & Security > Accessibility", e);
-        #[cfg(not(target_os = "macos"))]
         let body = format!("Failed to register hotkeys: {}", e);
         app.handle().notification()
           .builder()
-          .title("QuickShotter")
+          .title("胡氏屏保")
           .body(&body)
           .show()
           .ok();
@@ -244,7 +207,7 @@ pub fn run() {
           .config.hotkey_region.clone();
         app.handle().notification()
           .builder()
-          .title("QuickShotter ready")
+          .title("胡氏屏保 就绪")
           .body(&format!("Press {} to capture", hotkey))
           .show()
           .ok();

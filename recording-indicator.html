@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,14 +11,14 @@
       <div class="recording-state" id="recording-state">
         <div class="dot"></div>
         <span class="timer" id="timer">0:00</span>
-        <button class="stop-btn" id="stop-btn">Stop</button>
-        <button class="close-btn" id="cancel-btn">x</button>
+        <button class="stop-btn" id="stop-btn" data-i18n="recordingIndicator.stop">Stop</button>
+        <button class="close-btn" id="cancel-btn" data-i18n="recordingIndicator.close">x</button>
       </div>
       <div class="saved-state" id="saved-state">
-        <span class="saved-label" id="saved-label">Saved</span>
-        <button class="folder-btn" id="folder-btn">Show in Folder</button>
+        <span class="saved-label" id="saved-label" data-i18n="recordingIndicator.saved">Saved</span>
+        <button class="folder-btn" id="folder-btn" data-i18n="recordingIndicator.showInFolder">Show in Folder</button>
         <span class="countdown" id="countdown"></span>
-        <button class="close-btn" id="close-btn">x</button>
+        <button class="close-btn" id="close-btn" data-i18n="recordingIndicator.close">x</button>
       </div>
     </div>
   </body>

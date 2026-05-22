@@ -150,7 +150,7 @@ fn find_window_at(x: i32, y: i32, exclude_id: WindowId) -> Option<WindowRect> {
     // Skip our own windows (overlay, settings, annotation, recording indicator).
     // This is a fallback for when the ID-based exclusion fails -- on macOS the
     // overlay ID lookup can miss due to title/timing differences.
-    if title.starts_with("QuickShotter") {
+    if title.starts_with("胡氏屏保") {
       continue;
     }
 

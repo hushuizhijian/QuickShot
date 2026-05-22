@@ -31,7 +31,7 @@ impl HighlightBorder {
         windows::Win32::Foundation::COLORREF(border_color)
       );
 
-      let create = |name: &str| -> HWND {
+      let create = |_name: &str| -> HWND {
         let hwnd = CreateWindowExW(
           WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
           class_name,

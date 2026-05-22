@@ -33,7 +33,7 @@ pub fn create_overlay_window(
   // Windows: coordinates are physical pixels.
   #[cfg(target_os = "macos")]
   let attrs = WindowAttributes::default()
-    .with_title("QuickShotter Overlay")
+    .with_title("胡氏屏保 覆盖层")
     .with_visible(start_visible)
     .with_transparent(transparent)
     .with_decorations(false)
@@ -45,7 +45,7 @@ pub fn create_overlay_window(
 
   #[cfg(not(target_os = "macos"))]
   let attrs = WindowAttributes::default()
-    .with_title("QuickShotter Overlay")
+    .with_title("胡氏屏保 覆盖层")
     .with_visible(start_visible)
     .with_transparent(transparent)
     .with_decorations(false)

@@ -1,297 +1,200 @@
-# QuickShotter
+# 胡氏屏保 (基于QuickShotter汉化)
 
-A screenshot and screen recording tool for Windows and macOS, built with Tauri 2. Lives in your system tray with no persistent window -- capture, annotate, and share without interrupting your workflow.
+<p align="center">
+  <strong>快速跨平台截图工具</strong><br>
+  <em>Fast Cross-Platform Screenshot Tool</em>
+</p>
 
-**Platforms:** Windows, macOS (Intel + Apple Silicon)
-
-**[Download the latest release](https://github.com/ChefJulio/quickshotter/releases/latest)**
-
----
-
-## Features
-
-### Screenshot Capture
-
-| Mode | Default Hotkey | Description |
-|------|---------------|-------------|
-| **Region** | `Alt+`` | Drag to select a rectangular area on a fullscreen overlay |
-| **Fullscreen** | `Ctrl+Alt+Shift+D` | Captures screen(s) based on fullscreen mode setting |
-| **Window** | `Ctrl+Alt+Shift+W` | Highlights and captures the window under your cursor |
-| **OCR** | `Ctrl+Alt+Shift+T` | Select a region and extract text via native OS OCR engine |
-
-> On macOS, `Ctrl` is replaced with `Cmd` in all hotkeys.
-
-**Fullscreen capture modes:**
-- **All screens** -- stitches all monitors into one image
-- **Current screen** (default) -- captures the monitor the cursor is on
-- **Select screen** -- overlay lets you click which monitor to capture
-
-**Capture modifiers:**
-- Hold **Shift** when releasing a region or clicking a window to force-open the annotation editor (even if disabled in settings)
-- Hold **Alt** to toggle the save-to-disk behavior for that capture only (if saving is disabled, Alt forces a save; if enabled, Alt skips it)
-
-**Capture delay:** Optional 3, 5, or 10-second countdown before capture (instant mode only), with on-screen timer and cancel via ESC.
-
-### Overlay Modes
-
-- **Instant** -- semi-transparent overlay drawn in real-time for fast interaction
-- **Freeze** -- captures the screen first and displays the frozen image under the overlay, better for selecting dynamic content like video or animations
-- **Window** -- freeze-style capture with real-time window boundary highlighting
-
-### Screen Recording
-
-| Format | Description |
-|--------|-------------|
-| **MP4** (H.264) | Hardware-accelerated with automatic GPU encoder selection and software fallback |
-| **GIF** | Configurable max duration and max width, with automatic downscaling |
-
-- **Record hotkey** (`Ctrl+Alt+Shift+R`) for quick start/stop toggle
-- **Region recording** -- select a screen area to record
-- Floating recording indicator with elapsed time and stop button
-- Configurable frame rate (10/15/24/30 FPS)
-
-### Annotation Editor
-
-Opens in its own resizable window (not a fullscreen overlay) so you can reference other content while annotating. Can be triggered after capture, or used to annotate existing files via the tray menu or Explorer context menu.
-
-**Drawing tools (left-click and right-click each have independent mappings):**
-
-| Tool | Description |
-|------|-------------|
-| **Freehand** | Brush strokes with configurable color and width |
-| **Arrow** | Three styles: filled, hollow, and double-headed |
-| **Oval / Ellipse** | Drag to define bounding box |
-| **Rectangle** | Drag to define bounding box |
-| **Text** | Click to place inline text input, draggable after placement |
-| **Blur** | Drag to select a region for gaussian blur (redacting sensitive content) |
-| **Step numbering** | Sequential numbered circles for tutorial/workflow documentation |
-| **Grab Text (OCR)** | Select a region and extract text via platform OCR |
-
-**Modifier-key tool switching:** Each modifier (Shift, Ctrl, Alt) can be assigned a different tool independently for both left-click and right-click -- 8 configurable tool slots total.
-
-**Editing features:**
-- 100-step undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`)
-- Color picker (hex input), stroke width (1-20px), font size (8-72pt), arrow style selector
-- Crop tool with draggable edge/corner handles
-- Delete annotations via red X button on hover
-- Zoom (`Ctrl+scroll`) and pan (scroll, `Shift+scroll` horizontal, middle-mouse drag, or `Space+drag`)
-- Reset view with `Ctrl+0`
-- Draggable toolbar
-
-Annotations are composited at **full original resolution**, not display resolution, so they stay sharp regardless of screen scaling.
-
-### Output
-
-- **Formats:** PNG (lossless, default), JPG (quality 85), WebP
-- **Clipboard actions:** copy image, upload to catbox.moe and copy shareable URL, or none
-- Screenshots are **always copied to clipboard**, with optional save to disk
-- Configurable filename prefix and strftime date format (e.g., `screenshot_2026-02-28_14-30-00.png`)
-- Automatic collision avoidance -- appends `_2`, `_3`, etc. if the file already exists
-- Desktop notifications on save (clickable to reveal in file manager)
-
-### Settings
-
-Accessible from the system tray (left-click), organized into tabbed panels:
-
-- **General** -- save folder, save format, filename prefix/date format, clipboard action, save-to-disk toggle, capture mode (instant vs. freeze), fullscreen mode (all/current/select), capture delay, launch on startup, Explorer context menu toggle (Windows)
-- **Shortcuts** -- hotkey bindings via inline key recorder (click to arm, press your combo)
-- **Recording** -- format (MP4/GIF), frame rate, GIF max duration and max width
-- **Annotations** -- annotation toggle, left-click tool mappings (default + 3 modifiers), right-click tool mappings (default + 3 modifiers)
-- **About** -- version display, in-app update checker
-
-**Reset to defaults:** A footer button with a section picker dropdown lets you reset General, Shortcuts, Recording, Annotations, or All settings back to factory defaults with confirmation.
-
-### System Tray
-
-- Left-click opens Settings
-- Right-click shows context menu:
-  - All capture modes with hotkey labels
-  - Record Screen / Record Region
-  - OCR Region
-  - Upload Last to catbox.moe
-  - Annotate Image File (open file picker for existing images)
-  - Last 5 captures -- click to reveal in file manager
-  - Settings and Exit
-
-### File Annotation
-
-Annotate existing images on disk without capturing:
-- **Tray menu:** "Annotate Image File..." opens a file picker (PNG, JPG, WebP, BMP)
-- **Explorer context menu:** Right-click an image in Windows Explorer and select "Annotate with QuickShotter" (toggle in Settings > General)
-- **CLI:** Launch with `--annotate <path>` to open directly into the annotation editor
-- Annotated files save next to the original as `name-annotated.ext`
-
-### Auto-Updater
-
-- Check for updates directly from the About tab
-- Downloads and installs updates with progress tracking
-- Restart prompt after install -- no manual download needed
+<p align="center">
+  <img src="src-tauri/icons/logo.png" alt="胡氏屏保 Logo" width="120" height="120">
+</p>
 
 ---
 
-## Configuration
+## ✨ 功能特性
 
-Config is stored in the platform-specific app data directory:
+### 📸 截图功能
 
-| Platform | Path |
-|----------|------|
-| Windows | `%APPDATA%\QuickShotter\config\config.json` |
-| macOS | `~/Library/Application Support/com.quickshotter.app/config/config.json` |
+- **区域截图** - 自由选择屏幕区域进行截图
+- **全屏截图** - 支持所有屏幕、当前屏幕或选择特定屏幕
+- **窗口截图** - 智能识别并截取窗口
+- **截图模式**:
+  - 🔄 **实时模式** - 在选择时显示真实桌面内容
+  - ❄️ **冻结模式** - 先截取屏幕，内容不会移动
+- **延迟截图** - 支持倒计时，方便设置菜单或窗口
 
-All configuration changes are validated before being persisted.
+### 🎬 屏幕录制
 
----
+- **MP4 录制** - H.264 编码，高质量视频录制
+- **GIF 录制** - 轻量级动画 GIF，可调节最大时长和尺寸
+- **可调帧率** - 灵活控制录制流畅度
 
-## CI/CD
+### ✏️ 标注编辑器
 
-GitHub Actions automatically builds on tag push (`v*`) for:
+截图后打开功能强大的标注编辑器：
 
-| Platform | Output |
-|----------|--------|
-| Windows x64 | NSIS installer (`.exe`) |
-| macOS ARM | DMG (Apple Silicon) |
-| macOS Intel | DMG (x86_64) |
+- 🖌️ 自由绘制、箭头、椭圆、矩形
+- 📝 文字标注工具
+- ✂️ 裁剪、模糊区域
+- 🔢 步骤编号
+- 📄 OCR 文字识别
+- ↩️ 撤销/重做支持
 
-Releases are auto-published with a download table. Each release includes signed update bundles and a `latest.json` manifest for the in-app auto-updater.
+### 🌐 OCR 文字识别
 
----
+- 快速识别屏幕上的文字
+- 选择区域即可提取文本
 
-## Development
+### ⚙️ 其他特性
 
-### Building from Source
+- **多格式保存** - 支持 JPG、PNG、WebP 格式
+- **剪贴板操作** - 复制图片或上传到 catbox.moe 获取分享链接
+- **系统托盘** - 常驻后台，随时调用
+- **全局快捷键** - 自定义快捷键快速截图
+- **开机自启** - 可选开机自动启动
+- **资源管理器集成** - 右键菜单快速标注图片
+- **自动更新** - 内置更新检查机制
+- **GPU 加速** - 使用 wgpu 实现高性能 overlay 渲染
+- **国际化** - 完整的中文（简体）和英文界面支持
 
-**Prerequisites:** [Node.js](https://nodejs.org/) 20+, [Rust](https://www.rust-lang.org/tools/install) (stable)
+## 🛠️ 技术栈
+
+| 组件     | 技术                                    |
+| -------- | --------------------------------------- |
+| 前端框架 | TypeScript + Vite                       |
+| 后端框架 | Tauri 2 (Rust)                          |
+| GPU 渲染 | wgpu (Vulkan/Metal)                     |
+| 视频编码 | OpenH264 / Media Foundation             |
+| 截图库   | xcap, windows-capture, ScreenCaptureKit |
+| 剪贴板   | arboard                                 |
+| 图像处理 | image crate                             |
+
+## 💻 系统要求
+
+### Windows
+
+- Windows 10/11 (64-bit)
+- 支持 NSIS 安装包
+
+## 🚀 快速开始
+
+### 环境准备
+
+**前置依赖：**
+
+- [Node.js](https://nodejs.org/) >= 18
+- [Rust](https://www.rust-lang.org/) 工具链
+- Tauri CLI: `npm install -g @tauri-apps/cli`
+
+### 开发模式
 
 ```bash
+# 克隆项目
+git clone https://github.com/ChefJulio/quickshotter.git
+cd quickshotter
+
+# 安装前端依赖
 npm install
-npm run tauri dev    # Development
-npm run tauri build  # Production
+
+# 首次运行需要构建 overlay daemon
+cd overlay && cargo build && cd ..
+
+# 启动开发服务器
+npm run tauri dev
 ```
 
-### Tech Stack
+### 生产构建
 
-**Backend (Rust):**
-tauri 2, image, arboard, xcap, chrono, base64, serde, thiserror, directories, openh264, gif, reqwest
+```bash
+# 构建应用
+npm run tauri build
 
-**Frontend (TypeScript):**
-@tauri-apps/api, @tauri-apps/plugin-global-shortcut, @tauri-apps/plugin-updater, @tauri-apps/plugin-process, vite, typescript
+# 构建产物位置：
+# Windows: src-tauri/target/release/bundle/nsis/
+# macOS: src-tauri/target/release/bundle/dmg/ 或 .app/
+```
 
-**Tauri Plugins:**
-single-instance, global-shortcut, dialog, notification, autostart, updater, process
-
-### Architecture
+## 📁 项目结构
 
 ```
 quickshotter/
-├── index.html                 Settings window
-├── overlay.html               Fullscreen capture overlay
-├── annotation.html            Annotation editor
-├── countdown.html             Capture delay countdown
-├── recording-indicator.html   Recording timer/controls
-├── src/
-│   ├── main.ts                Settings UI, config sync, reset logic
-│   ├── overlay.ts             Capture overlay, region selection, window highlighting
-│   ├── annotation.ts          Annotation editor (8 tools, zoom/pan, crop, undo/redo)
-│   ├── countdown.ts           Countdown timer for delayed captures
-│   ├── recording-indicator.ts Recording timer, stop button, post-save UI
-│   ├── types.ts               Shared TypeScript interfaces
-│   └── styles.css             Settings styles
-└── src-tauri/src/
-    ├── main.rs                Entry point, CLI arg handling
-    ├── lib.rs                 Tauri builder, plugin registration, window lifecycle
-    ├── commands.rs            30+ IPC command handlers
-    ├── capture.rs             Screenshot, multi-monitor stitching, clipboard, disk save
-    ├── overlay.rs             Overlay and annotation window lifecycle
-    ├── hotkeys.rs             Global shortcut registration with validation/rollback
-    ├── tray.rs                System tray menu building and events
-    ├── startup.rs             Launch-on-startup (Windows/macOS)
-    ├── window_capture.rs      Background window detection worker thread
-    ├── context_menu.rs        Windows Explorer context menu registration
-    ├── ocr.rs                 Platform-native OCR (WinRT / Apple Vision)
-    ├── catbox.rs              Upload to catbox.moe
-    ├── coords.rs              Unified coordinate conversion (physical/CSS/Tauri logical)
-    ├── config.rs              Config struct, JSON persistence, defaults
-    ├── state.rs               AppState with mutex poison recovery
-    ├── error.rs               Unified AppError enum
-    └── recording/
-        ├── pipeline.rs        Dual-thread capture/encode pipeline
-        ├── encoder.rs         VideoEncoder trait, FallbackEncoder
-        ├── encoder_win.rs     Media Foundation H.264 (Windows)
-        ├── encoder_mac.rs     AVAssetWriter + VideoToolbox (macOS)
-        ├── avwriter.m         Objective-C FFI for VideoToolbox
-        ├── encoder_cpu.rs     openh264 software fallback
-        ├── mp4_muxer.rs       Minimal ISOBMFF MP4 container writer
-        └── gif_encoder.rs     GIF with downscaling and quantization
+├── src/                      # 前端 TypeScript 源码
+│   ├── i18n/                 # 国际化翻译文件
+│   │   ├── zh-CN.ts         # 中文翻译
+│   │   └── en-US.ts         # 英文翻译
+│   ├── main.ts              # 主入口
+│   ├── overlay.ts           # 覆盖层逻辑
+│   ├── annotation.ts        # 标注编辑器
+│   └── recording-indicator.ts # 录制指示器
+│
+├── src-tauri/               # Rust 后端
+│   ├── src/
+│   │   ├── commands.rs      # Tauri 命令处理
+│   │   ├── capture.rs       # 截图核心逻辑
+│   │   ├── tray.rs          # 系统托盘
+│   │   ├── hotkeys.rs       # 全局快捷键
+│   │   ├── ocr.rs           # OCR 文字识别
+│   │   └── recording/       # 录制模块
+│   │       ├── encoder.rs   # 编码器
+│   │       └── pipeline.rs  # 录制管道
+│   └── tauri.conf.json      # Tauri 配置
+│
+├── overlay/                 # GPU 加速覆盖层 (独立进程)
+│   ├── src/
+│   │   ├── main.rs          # Overlay 入口
+│   │   ├── renderer.rs      # 渲染器
+│   │   └── shader.wgsl      # WGSL 着色器
+│   └── Cargo.toml
+│
+├── public/                  # 静态资源
+└── docs/                    # 项目文档
 ```
 
-**Design principles:**
+## ⌨️ 默认快捷键
 
-- Rust owns all screenshot data as `RgbaImage` objects in locked `AppState`
-- The frontend only receives previews (base64 JPEG for overlay, base64 PNG for annotation)
-- No persistent main window -- the app is tray-only between operations
-- Single instance enforced via `tauri-plugin-single-instance`
-- Atomic state transitions prevent duplicate captures from rapid hotkey presses
-- Three coordinate spaces (physical screen, overlay CSS, Tauri logical) with all conversions centralized in `coords.rs`
+| 功能          | 默认快捷键           |
+| ------------- | -------------------- |
+| 区域截图      | `Ctrl + Shift + A` |
+| 全屏截图      | `Ctrl + Shift + F` |
+| 窗口截图      | `Ctrl + Shift + W` |
+| OCR 文字识别  | `Ctrl + Shift + O` |
+| 开始/停止录屏 | `Ctrl + Shift + R` |
 
-### Performance Notes
+> 可在设置中自定义所有快捷键
 
-- JPEG encoding for previews (quality 80) keeps overlay response fast; PNG used only for annotation where lossless matters
-- In-place RGBA-to-RGB conversion strips the alpha channel without cloning the source image
-- Persistent worker thread for window detection avoids per-poll thread-spawn overhead
-- Backpressure on window queries skips new polls if the previous query is still running (500ms timeout)
-- Bounded recording pipeline -- capture and encoder threads connected via bounded channel (4 frames max)
-- All window positioning flows through `coords.rs` which converts between physical screen pixels, overlay CSS pixels, and Tauri logical coordinates via per-monitor scale factor lookup
-- Dev build optimization -- third-party crates compiled at `opt-level = 2` even in debug builds
+## 🌍 国际化
 
-### Safeguards
+本项目支持完整的中文和英文界面：
 
-<details>
-<summary>Capture safety</summary>
+- **中文 (简体)** - zh-CN
+- **English** - en-US
 
-- **Duplicate-capture prevention** -- atomic `is_capturing` flag; rapid hotkey presses are silently ignored
-- **Multi-monitor DPI-aware stitching** -- detects per-monitor scale factors and normalizes to uniform physical resolution
-- **Per-monitor coordinate conversion** -- countdown timers and selection borders are positioned via `coords::to_tauri_pos()` which finds the correct monitor's scale factor
-- **Virtual desktop size limit** -- caps at 64 million pixels (~256MB RGBA) to prevent out-of-memory crashes
-- **Minimum selection size** -- enforced in both Rust (3x3px) and TypeScript (3x3px)
-- **Safe crop with bounds clamping** -- clamps coordinates before cropping to prevent panics from out-of-bounds values
-- **State cleanup on every error path** -- `is_capturing` is always reset so captures are never permanently blocked
-- **Single-monitor fast path** -- skips stitching logic for the common single-monitor case
-</details>
+语言切换通过 i18n 模块实现，采用轻量级的字典方案，无第三方依赖。
 
-<details>
-<summary>macOS-specific</summary>
+### 开发流程
 
-- **Blank screenshot detection** -- samples every ~997th pixel (prime stride to avoid repeating patterns); shows a permission notification if all pixels are black
-- **Accessibility permission hint** -- hotkey registration failure includes a message directing the user to System Settings
-</details>
+1. Fork 本仓库
+2. 创建特性分支 (`git checkout -b feature/amazing-feature`)
+3. 提交更改 (`git commit -m 'Add amazing feature'`)
+4. 推送到分支 (`git push origin feature/amazing-feature`)
+5. 提交 Pull Request
 
-<details>
-<summary>Input validation and security</summary>
+## 📄 许可证
 
-- **Filename sanitization** -- strips path-traversal and reserved characters (`/\:<>|"?*\0` and `..`)
-- **Path traversal safety net** -- extracts the final `file_name()` component after sanitization, guaranteeing no directory traversal
-- **Folder writability test** -- creates and deletes a temporary file, not just an existence check
-- **Date format validation** -- validated against chrono's strftime parser; falls back to a safe default on invalid input
-- **Hotkey validation before persistence** -- parses and re-registers hotkeys before writing config; invalid hotkeys reject the entire save
-- **Annotation base64 size limit** -- 134MB cap to prevent out-of-memory from oversized payloads
-- **Content Security Policy** -- blocks external network requests; only allows `self` and `data:` URLs
-</details>
+本项目采用 MIT 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情
 
-<details>
-<summary>State management</summary>
+## 🙏 致谢
 
-- **Mutex poison recovery** -- a custom `LockRecover` trait recovers from poisoned mutexes instead of panicking, preventing cascading thread crashes
-- **Config atomicity** -- all validators run before any config is persisted; partial or broken state is never written to disk
-- **Single instance enforcement** -- duplicate processes are silently terminated; CLI args forwarded to existing instance
-- **Accidental exit prevention** -- window-close events are blocked; only the explicit Exit action from the tray menu can quit the app
-- **Bounded capture history** -- capped at 5 entries to prevent unbounded growth
-</details>
+- [Tauri](https://tauri.app/) - 强大的跨平台桌面应用框架
+- [wgpu](https://wgpu.rs/) - 现代 GPU 加速图形 API
+- 所有开源贡献者
 
-<details>
-<summary>Error handling</summary>
+---
 
-- **Unified `AppError` enum** -- `Capture`, `Clipboard`, `Io`, `Config`, `Window`, `Annotation`, and `Tauri` variants with clear messages
-- All IPC commands return `Result<T, AppError>`
-- Inline error banners and real-time validation warnings in the settings UI
-- Graceful degradation -- invalid states trigger fallbacks rather than crashes
-</details>
+<p align="center">
+  <strong>⭐ 如果这个项目对你有帮助，请给个 Star！⭐</strong>
+</p>
+
+<p align="center">
+  Made with ❤️ using Tauri 2
+</p>

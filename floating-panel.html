@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>胡氏屏保</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body {
+        font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif;
+        font-size: 13px;
+        background: #2d2d2d;
+        color: #e0e0e0;
+        user-select: none;
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid #444;
+      }
+      .panel {
+        display: flex;
+        flex-direction: column;
+        min-width: 160px;
+        -webkit-app-region: drag;
+      }
+      .header {
+        padding: 8px 14px;
+        background: #1e1e1e;
+        font-weight: bold;
+        font-size: 12px;
+        color: #999;
+        cursor: move;
+        border-bottom: 1px solid #3a3a3a;
+      }
+      .menu-item {
+        padding: 8px 14px;
+        cursor: pointer;
+        white-space: nowrap;
+        -webkit-app-region: no-drag;
+        transition: background 0.15s;
+      }
+      .menu-item:hover { background: #3a6fc7; color: #fff; }
+      .menu-item.danger:hover { background: #c0392b; }
+      .separator {
+        height: 1px;
+        background: #444;
+        margin: 2px 0;
+      }
+      .shortcut { color: #888; font-size: 11px; margin-left: 8px; float: right; }
+      .menu-item:hover .shortcut { color: #c0d4f0; }
+    </style>
+  </head>
+  <body>
+    <div class="panel">
+      <div class="header">胡氏屏保</div>
+      <div class="menu-item" data-action="region">区域截图    <span class="shortcut">Ctrl+Q</span></div>
+      <div class="menu-item" data-action="window">窗口截图    <span class="shortcut">Ctrl+W</span></div>
+      <div class="menu-item" data-action="fullscreen">全屏截图    <span class="shortcut">Ctrl+E</span></div>
+      <div class="menu-item" data-action="ocr">文字识别    <span class="shortcut">Ctrl+T</span></div>
+      <div class="separator"></div>
+      <div class="menu-item" data-action="record_region">区域录制    <span class="shortcut">Ctrl+R</span></div>
+      <div class="menu-item" data-action="record_screen">全屏录制</div>
+      <div class="separator"></div>
+      <div class="menu-item" data-action="annotation">批注</div>
+      <div class="separator"></div>
+      <div class="menu-item" data-action="annotate_file">标注文件…</div>
+      <div class="menu-item" data-action="settings">设置</div>
+      <div class="separator"></div>
+      <div class="menu-item danger" data-action="exit">退出</div>
+    </div>
+    <script type="module">
+      import { invoke } from '@tauri-apps/api/core';
+      import { getCurrentWindow } from '@tauri-apps/api/window';
+
+      const actionMap = {
+        region:       () => invoke('trigger_region_capture'),
+        window:       () => invoke('trigger_window_capture'),
+        fullscreen:   () => invoke('trigger_fullscreen_capture'),
+        ocr:          () => invoke('trigger_ocr_capture'),
+        record_region:() => invoke('start_region_recording_ui'),
+        record_screen:() => invoke('toggle_recording'),
+        annotation:   () => invoke('start_annotation'),
+        annotate_file:() => invoke('annotate_file_dialog'),
+        settings:     () => invoke('show_settings'),
+        exit:         () => invoke('exit_app'),
+      };
+
+      document.querySelectorAll('.menu-item').forEach(el => {
+        el.addEventListener('click', async () => {
+          const action = el.dataset.action;
+          const fn = actionMap[action];
+          if (fn) {
+            try { await fn(); } catch (e) { console.error(e); }
+          }
+        });
+      });
+    </script>
+  </body>
+</html>
